@@ -267,7 +267,8 @@ private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: Loca
         val candidates = tasks.filter { task ->
             val taskTitle = task.title.lowercase(ru)
             (if (complete) !task.done else true) &&
-                clean.isNotBlank() && (taskTitle.contains(clean) || clean.contains(taskTitle))
+                clean.isNotBlank() && (taskTitle.contains(clean) || clean.contains(taskTitle) ||
+                    (clean.length >= 6 && taskTitle.startsWith(clean.take(6))))
         }
         if (candidates.size != 1) return null
         val target = candidates.single()
