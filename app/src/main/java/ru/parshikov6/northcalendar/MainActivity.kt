@@ -284,6 +284,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, ru).replaceFirstChar { it.titlecase(ru) }
     var selectedDate by remember { mutableStateOf(today) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf("TODAY") }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskTime by remember { mutableStateOf("") }
     var newTaskRecurrence by remember { mutableStateOf("NONE") }
@@ -320,7 +321,28 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     }
 
     Surface(Modifier.fillMaxSize(), color = Night) {
-        Box {
+        if (selectedSection != "CALENDAR") {
+            PlannerHomeScreen(
+                section = selectedSection,
+                onSectionChange = { selectedSection = it },
+                tasks = tasks,
+                onTasksChange = { updateTasks(it) },
+                onVoice = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        activity.startOfflineSpeech(
+                            onText = { phrase ->
+                                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
+                                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                            },
+                            onFailure = { voiceMessage = it },
+                            onListening = { voiceMessage = "Слушаю… говори команду." },
+                            onRetry = { attempt -> voiceMessage = "Распознавание прервалось. Повторяю попытку $attempt из 2…" }
+                        )
+                    } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            )
+        } else Box {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(17.dp)
