@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">North Calendar</string>
     <string name="widget_description">Ближайшие задачи и события</string>
+    <string name="widget_month_description">Календарь на месяц</string>
+    <string name="widget_week_description">План на текущую неделю</string>
+    <string name="widget_upcoming_description">Ближайшие события</string>
+    <string name="widget_list_description">Список ближайших дел</string>
 </resources>
