@@ -1,0 +1,1 @@
+# NorthCalendar ProGuard rules
