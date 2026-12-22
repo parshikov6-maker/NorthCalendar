@@ -1,0 +1,282 @@
+package ru.parshikov6.northcalendar
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Sun
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val PlannerBg = Color(0xFF101114)
+private val PlannerPanel = Color(0xFF1B1D22)
+private val PlannerCard = Color(0xFF24272E)
+private val PlannerOrange = Color(0xFFFF7A24)
+private val PlannerText = Color(0xFFF4F4F5)
+private val PlannerMuted = Color(0xFF92959E)
+private val plannerRu = Locale("ru")
+
+@Composable
+internal fun PlannerHomeScreen(
+    section: String,
+    onSectionChange: (String) -> Unit,
+    tasks: List<CalendarTask>,
+    onTasksChange: (List<CalendarTask>) -> Unit,
+    onVoice: () -> Unit
+) {
+    val today = LocalDate.now()
+    val context = LocalContext.current
+    val projectStore = remember { LocalProjectStore(context) }
+    var projects by remember { mutableStateOf(projectStore.load()) }
+    var inboxDraft by remember { mutableStateOf("") }
+    var projectDraft by remember { mutableStateOf("") }
+    var showProjectDialog by remember { mutableStateOf(false) }
+    var selectedProject by remember { mutableStateOf<Long?>(null) }
+
+    Column(Modifier.fillMaxSize().background(PlannerBg)) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Spacer(Modifier.height(24.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("NORTH", color = PlannerOrange, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    Text(
+                        when (section) { "INBOX" -> "Входящие"; "PROJECTS" -> "Проекты"; else -> "Мой день" },
+                        color = PlannerText, fontSize = 29.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", plannerRu)).replaceFirstChar { it.titlecase(plannerRu) },
+                        color = PlannerMuted, fontSize = 13.sp)
+                }
+                IconButton(onClick = onVoice) {
+                    Icon(Icons.Default.Mic, contentDescription = "Голосовой помощник", tint = PlannerOrange)
+                }
+            }
+
+            when (section) {
+                "INBOX" -> {
+                    Text("Быстрый захват", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = inboxDraft, onValueChange = { inboxDraft = it },
+                            modifier = Modifier.weight(1f), singleLine = true,
+                            placeholder = { Text("Записать задачу…") },
+                            colors = plannerFieldColors()
+                        )
+                        FilledIconButton(
+                            onClick = {
+                                val title = inboxDraft.trim()
+                                if (title.isNotEmpty()) {
+                                    onTasksChange(tasks + CalendarTask(System.currentTimeMillis(), title, today, inInbox = true))
+                                    inboxDraft = ""
+                                }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = PlannerOrange, contentColor = PlannerBg)
+                        ) { Text("+", fontSize = 23.sp) }
+                    }
+                    val incoming = tasks.filter { it.inInbox && !it.done }.sortedByDescending { it.id }
+                    Text("Неразобранные · ${incoming.size}", color = PlannerMuted, fontSize = 13.sp)
+                    if (incoming.isEmpty()) EmptyPlannerState("Пока пусто", "Добавляй сюда мысли и дела, а дату назначишь позже.")
+                    incoming.forEach { task ->
+                        PlannerTaskCard(task, trailing = {
+                            TextButton(onClick = {
+                                onTasksChange(tasks.map { if (it.id == task.id) it.copy(date = today, inInbox = false) else it })
+                            }) { Text("На сегодня", color = PlannerOrange) }
+                        }, onToggle = {
+                            onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                        })
+                    }
+                    tasks.filter { it.inInbox && it.done }.forEach { task ->
+                        PlannerTaskCard(task, onToggle = {
+                            onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                        })
+                    }
+                }
+                "PROJECTS" -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Твои направления", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { showProjectDialog = true }) { Text("+ Проект", color = PlannerOrange) }
+                    }
+                    if (projects.isEmpty()) EmptyPlannerState("Проектов пока нет", "Создай проект, чтобы объединять связанные задачи.")
+                    projects.filter { !it.archived }.forEach { project ->
+                        val projectTasks = tasks.filter { it.projectId == project.id }
+                        val completed = projectTasks.count { it.done }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PlannerPanel).clickable {
+                            selectedProject = if (selectedProject == project.id) null else project.id
+                        }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = PlannerOrange)
+                                Spacer(Modifier.width(10.dp))
+                                Text(project.name, color = PlannerText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("$completed/${projectTasks.size}", color = PlannerMuted, fontSize = 12.sp)
+                            }
+                            if (project.description.isNotBlank()) Text(project.description, color = PlannerMuted, fontSize = 12.sp)
+                            LinearProgressIndicator(
+                                progress = { if (projectTasks.isEmpty()) 0f else completed.toFloat() / projectTasks.size },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                color = PlannerOrange, trackColor = PlannerCard
+                            )
+                            if (selectedProject == project.id) {
+                                Text("Задачи проекта", color = PlannerMuted, fontSize = 12.sp)
+                                if (projectTasks.isEmpty()) Text("Задач пока нет. Их можно будет привязать к проекту при создании.", color = PlannerMuted, fontSize = 12.sp)
+                                projectTasks.forEach { task ->
+                                    PlannerTaskCard(task, onToggle = {
+                                        onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val overdue = tasks.filter { !it.done && !it.inInbox && it.date.isBefore(today) }.sortedBy { it.date }
+                    val todayTasks = tasks.filter { !it.inInbox && it.date == today }.sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time })
+                    val doneCount = todayTasks.count { it.done }
+                    val totalCount = todayTasks.size
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PlannerPanel).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Прогресс дня", color = PlannerText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text("$doneCount из $totalCount", color = PlannerOrange, fontWeight = FontWeight.SemiBold)
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (totalCount == 0) 0f else doneCount.toFloat() / totalCount },
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            color = PlannerOrange, trackColor = PlannerCard
+                        )
+                    }
+                    if (overdue.isNotEmpty()) {
+                        Text("Просрочено · ${overdue.size}", color = Color(0xFFFF9A72), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        overdue.forEach { task ->
+                            PlannerTaskCard(task, subtitle = task.date.format(DateTimeFormatter.ofPattern("d MMM", plannerRu)), onToggle = {
+                                onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                            })
+                        }
+                    }
+                    Text("Сегодня", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    if (todayTasks.isEmpty()) EmptyPlannerState("День свободен", "Добавь задачу или запиши идею во входящие.")
+                    todayTasks.forEach { task ->
+                        PlannerTaskCard(task, onToggle = {
+                            onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                        })
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Row(
+            Modifier.fillMaxWidth().background(PlannerPanel).padding(horizontal = 8.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PlannerNavItem("TODAY", "Мой день", Icons.Default.Sun, section, onSectionChange)
+            PlannerNavItem("INBOX", "Входящие", Icons.Default.Inbox, section, onSectionChange,
+                badge = tasks.count { it.inInbox && !it.done })
+            PlannerNavItem("PROJECTS", "Проекты", Icons.Default.Folder, section, onSectionChange)
+            PlannerNavItem("CALENDAR", "Календарь", Icons.Default.CalendarMonth, section, onSectionChange)
+        }
+    }
+
+    if (showProjectDialog) {
+        AlertDialog(
+            onDismissRequest = { showProjectDialog = false },
+            containerColor = PlannerPanel,
+            title = { Text("Новый проект", color = PlannerText) },
+            text = {
+                OutlinedTextField(value = projectDraft, onValueChange = { projectDraft = it },
+                    singleLine = true, placeholder = { Text("Например, ремонт") }, colors = plannerFieldColors())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = projectDraft.trim()
+                    if (name.isNotEmpty()) {
+                        projects = projects + PlannerProject(System.currentTimeMillis(), name)
+                        projectStore.save(projects)
+                        projectDraft = ""
+                        showProjectDialog = false
+                    }
+                }) { Text("Создать", color = PlannerOrange) }
+            },
+            dismissButton = { TextButton(onClick = { showProjectDialog = false }) { Text("Отмена", color = PlannerMuted) } }
+        )
+    }
+}
+
+@Composable
+private fun PlannerNavItem(
+    key: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: String, onSelect: (String) -> Unit, badge: Int = 0
+) {
+    Column(Modifier.clickable { onSelect(key) }.padding(horizontal = 5.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        BadgedBox(badge = { if (badge > 0) Badge(containerColor = PlannerOrange, contentColor = PlannerBg) { Text(badge.toString()) } }) {
+            Icon(icon, contentDescription = label, tint = if (selected == key) PlannerOrange else PlannerMuted)
+        }
+        Text(label, color = if (selected == key) PlannerOrange else PlannerMuted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun PlannerTaskCard(
+    task: CalendarTask,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onToggle: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PlannerCard)
+        .clickable(onClick = onToggle).padding(horizontal = 13.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(task.title, color = if (task.done) PlannerMuted else PlannerText, fontSize = 14.sp,
+                textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None)
+            val detail = listOfNotNull(task.time.takeIf { it.isNotBlank() }, subtitle).joinToString(" · ")
+            if (detail.isNotBlank()) Text(detail, color = PlannerMuted, fontSize = 11.sp)
+        }
+        trailing?.invoke()
+        Box(Modifier.size(23.dp).clip(CircleShape).background(if (task.done) PlannerOrange else Color.Transparent),
+            contentAlignment = Alignment.Center) {
+            if (task.done) Icon(Icons.Default.Check, contentDescription = "Выполнено", tint = PlannerBg, modifier = Modifier.size(16.dp))
+            else Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape).background(Color.Transparent))
+        }
+    }
+}
+
+@Composable
+private fun EmptyPlannerState(title: String, description: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PlannerPanel).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title, color = PlannerText, fontWeight = FontWeight.SemiBold)
+        Text(description, color = PlannerMuted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun plannerFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = PlannerText, unfocusedTextColor = PlannerText,
+    focusedBorderColor = PlannerOrange, unfocusedBorderColor = PlannerMuted,
+    focusedLabelColor = PlannerOrange, unfocusedLabelColor = PlannerMuted,
+    cursorColor = PlannerOrange
+)
