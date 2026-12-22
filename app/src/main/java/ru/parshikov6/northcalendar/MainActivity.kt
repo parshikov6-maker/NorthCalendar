@@ -1,8 +1,17 @@
 package ru.parshikov6.northcalendar
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,6 +32,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,13 +42,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -48,50 +64,177 @@ private val PanelAlt = Color(0xFF24272E)
 private val Orange = Color(0xFFFF7A24)
 private val MainText = Color(0xFFF4F4F5)
 private val Muted = Color(0xFF92959E)
+private val ru = Locale("ru")
 
 private data class SeasonStyle(
-    val name: String,
-    val subtitle: String,
-    val edge: Color,
-    val glow: Color,
-    val detail: Color
+    val name: String, val subtitle: String, val edge: Color,
+    val glow: Color, val detail: Color, val background: List<Color>
 )
 
 private fun seasonFor(date: LocalDate): SeasonStyle = when (date.monthValue) {
-    12, 1, 2 -> SeasonStyle("ЗИМА", "Иней и северный свет", Color(0xFF7895A8), Color(0xFF7895A8), Color(0xFFB7CBD7))
-    3, 4, 5 -> SeasonStyle("ВЕСНА", "Первые листья", Color(0xFF728D70), Color(0xFF728D70), Color(0xFFA8BE91))
-    6, 7, 8 -> SeasonStyle("ЛЕТО", "Тёплый свет", Color(0xFFB18A50), Color(0xFFB18A50), Color(0xFFE0B66C))
-    else -> SeasonStyle("ОСЕНЬ", "Медные оттенки", Color(0xFFA36C4D), Color(0xFFA36C4D), Color(0xFFC28A61))
+    12, 1, 2 -> SeasonStyle("ЗИМА", "Иней и северный свет", Color(0xFF7895A8), Color(0xFF7895A8), Color(0xFFB7CBD7),
+        listOf(Color(0xFF172631), Color(0xFF1B1D22), Color(0xFF101114)))
+    3, 4, 5 -> SeasonStyle("ВЕСНА", "Пробуждение природы", Color(0xFF728D70), Color(0xFF728D70), Color(0xFFA8BE91),
+        listOf(Color(0xFF202C25), Color(0xFF1B1D22), Color(0xFF101114)))
+    6, 7, 8 -> SeasonStyle("ЛЕТО", "Долгий северный день", Color(0xFFB18A50), Color(0xFFB18A50), Color(0xFFE0B66C),
+        listOf(Color(0xFF302719), Color(0xFF1B1D22), Color(0xFF101114)))
+    else -> SeasonStyle("ОСЕНЬ", "Медный свет и листья", Color(0xFFA36C4D), Color(0xFFA36C4D), Color(0xFFC28A61),
+        listOf(Color(0xFF30221C), Color(0xFF1B1D22), Color(0xFF101114)))
 }
 
-private data class CalendarTask(val id: Int, val title: String, val done: Boolean = false)
+private data class CalendarTask(
+    val id: Long, val title: String, val date: LocalDate,
+    val time: String = "", val done: Boolean = false
+)
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { NorthCalendarScreen() } }
+private class LocalTaskStore(context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("north_calendar_local", android.content.Context.MODE_PRIVATE)
+    fun load(): List<CalendarTask> {
+        val array = runCatching { JSONArray(prefs.getString("tasks", "[]")) }.getOrNull() ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
+                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done")))
+            }
+        }
+    }
+    fun save(tasks: List<CalendarTask>) {
+        val array = JSONArray()
+        tasks.forEach { task ->
+            array.put(JSONObject().put("id", task.id).put("title", task.title)
+                .put("date", task.date.toString()).put("time", task.time).put("done", task.done))
+        }
+        prefs.edit().putString("tasks", array.toString()).apply()
     }
 }
 
+class MainActivity : ComponentActivity() {
+    private var recognizer: SpeechRecognizer? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme { NorthCalendarScreen(this) } }
+    }
+
+    fun startOfflineSpeech(onText: (String) -> Unit, onError: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            onError("На телефоне нет доступного локального распознавания речи. Интернет-распознавание не используется.")
+            return
+        }
+        runCatching {
+            recognizer?.destroy()
+            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
+                speech.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) { onError("Не удалось распознать речь. Попробуй ещё раз.") }
+                    override fun onResults(results: Bundle?) {
+                        val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (phrase.isNullOrBlank()) onError("Не удалось разобрать фразу.") else onText(phrase)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                }
+                speech.startListening(intent)
+            }
+        }.onFailure { onError("Не удалось запустить локальное распознавание.") }
+    }
+
+    override fun onDestroy() {
+        recognizer?.destroy()
+        recognizer = null
+        super.onDestroy()
+    }
+}
+
+private data class ParsedVoiceCommand(
+    val title: String, val date: LocalDate, val time: String,
+    val isMove: Boolean, val targetTitle: String?
+)
+
+private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: LocalDate): ParsedVoiceCommand? {
+    val text = raw.lowercase(ru).replace(",", " ").replace(Regex("\\s+"), " ").trim()
+    val move = Regex("^(перенеси|перенести|сдвинь|передвинь)\\s+").containsMatchIn(text)
+    val timeMatch = Regex("(?:в\\s*)?(\\d{1,2})[:.](\\d{2})").find(text)
+    val time = timeMatch?.let {
+        val h = it.groupValues[1].toIntOrNull() ?: return@let ""
+        val m = it.groupValues[2].toIntOrNull() ?: return@let ""
+        if (h in 0..23 && m in 0..59) "%02d:%02d".format(h, m) else ""
+    } ?: ""
+    var date = when {
+        "послезавтра" in text -> base.plusDays(2)
+        "завтра" in text -> base.plusDays(1)
+        "сегодня" in text -> base
+        else -> null
+    }
+    val weekdays = mapOf(
+        "понедельник" to DayOfWeek.MONDAY, "вторник" to DayOfWeek.TUESDAY,
+        "среду" to DayOfWeek.WEDNESDAY, "среда" to DayOfWeek.WEDNESDAY,
+        "четверг" to DayOfWeek.THURSDAY, "пятницу" to DayOfWeek.FRIDAY,
+        "пятница" to DayOfWeek.FRIDAY, "субботу" to DayOfWeek.SATURDAY,
+        "суббота" to DayOfWeek.SATURDAY, "воскресенье" to DayOfWeek.SUNDAY
+    )
+    weekdays.entries.firstOrNull { it.key in text }?.value?.let { day ->
+        var candidate = base
+        while (candidate.dayOfWeek != day || !candidate.isAfter(base)) candidate = candidate.plusDays(1)
+        date = candidate
+    }
+    val clean = text.replace(Regex("(в\\s*)?\\d{1,2}[:.]\\d{2}"), " ")
+        .replace(Regex("\\b(сегодня|завтра|послезавтра|понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|воскресенье)\\b"), " ")
+        .replace(Regex("\\b(на|в|к|по|пожалуйста|мне|напомни|создай|добавь|запланируй|перенеси|перенести|сдвинь|передвинь|задачу|задача)\\b"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+    if (date == null || time.isBlank()) return null
+    if (move) {
+        val target = tasks.firstOrNull { task ->
+            val t = task.title.lowercase(ru)
+            clean.isNotBlank() && (t.contains(clean) || clean.contains(t))
+        } ?: tasks.firstOrNull { task -> clean.split(" ").any { it.length > 3 && task.title.lowercase(ru).contains(it) } }
+        if (target == null) return null
+        return ParsedVoiceCommand(target.title, date!!, time, true, target.title)
+    }
+    val title = clean.replaceFirstChar { it.titlecase(ru) }
+    if (title.isBlank()) return null
+    return ParsedVoiceCommand(title, date!!, time, false, null)
+}
+
 @Composable
-private fun NorthCalendarScreen() {
+private fun NorthCalendarScreen(activity: MainActivity) {
+    val context = LocalContext.current
+    val store = remember { LocalTaskStore(context) }
     val today = remember { LocalDate.now() }
     var displayedMonth by remember { mutableIntStateOf(today.year * 12 + today.monthValue - 1) }
     val month = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1)
     val season = seasonFor(month.atDay(1))
-    val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale("ru"))
-        .replaceFirstChar { it.titlecase(Locale("ru")) }
+    val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, ru).replaceFirstChar { it.titlecase(ru) }
     var selectedDate by remember { mutableStateOf(today) }
     var showAddDialog by remember { mutableStateOf(false) }
     var newTaskTitle by remember { mutableStateOf("") }
-    var nextTaskId by remember { mutableIntStateOf(3) }
-    var tasks by remember {
-        mutableStateOf(
-            listOf(
-                CalendarTask(1, "Разобрать планы на неделю"),
-                CalendarTask(2, "Не забыть важные дела")
-            )
-        )
+    var newTaskTime by remember { mutableStateOf("") }
+    var tasks by remember { mutableStateOf(store.load()) }
+    var voiceMessage by remember { mutableStateOf("Голосовые команды обрабатываются локально на телефоне.") }
+    var pendingVoice by remember { mutableStateOf<ParsedVoiceCommand?>(null) }
+    var showVoiceConfirm by remember { mutableStateOf(false) }
+
+    fun updateTasks(updated: List<CalendarTask>) { tasks = updated; store.save(updated) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) activity.startOfflineSpeech(
+            onText = { phrase ->
+                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Скажи, например: «Перенеси тренировку на завтра на 20:00»."
+                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+            },
+            onError = { voiceMessage = it }
+        ) else voiceMessage = "Для голосового ввода нужно разрешение на микрофон."
     }
 
     Surface(Modifier.fillMaxSize(), color = Night) {
@@ -109,198 +252,168 @@ private fun NorthCalendarScreen() {
                     }
                     SeasonMark(season)
                 }
-
                 Column(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Brush.verticalGradient(listOf(season.glow.copy(alpha = 0.18f), Panel, Panel)))
-                        .border(1.dp, season.edge.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
-                        .padding(18.dp)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                        .background(Brush.verticalGradient(season.background))
+                        .border(1.dp, season.edge.copy(alpha = 0.85f), RoundedCornerShape(24.dp)).padding(18.dp)
                 ) {
                     SeasonAtmosphere(season)
                     Spacer(Modifier.height(15.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            AnimatedContent(
-                                targetState = monthName to month.year,
-                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                                label = "month-title"
-                            ) { value ->
+                            AnimatedContent(targetState = monthName to month.year,
+                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "month-title") { value ->
                                 Text("${value.first} ${value.second}", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            Text(season.name.lowercase().replaceFirstChar { it.titlecase(Locale("ru")) }, color = season.detail, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            Text(season.name.lowercase().replaceFirstChar { it.titlecase(ru) }, color = season.detail, fontSize = 11.sp, letterSpacing = 1.2.sp)
                         }
                         Row {
-                            MonthArrow(Icons.Default.ChevronLeft) {
-                                displayedMonth--
-                                selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1)
-                            }
+                            MonthArrow(Icons.Default.ChevronLeft) { displayedMonth--; selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1) }
                             Spacer(Modifier.width(6.dp))
-                            MonthArrow(Icons.Default.ChevronRight) {
-                                displayedMonth++
-                                selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1)
-                            }
+                            MonthArrow(Icons.Default.ChevronRight) { displayedMonth++; selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1) }
                         }
                     }
                     Spacer(Modifier.height(17.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach {
-                            Text(it, color = Muted, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp)
-                        }
-                    }
+                    Row(Modifier.fillMaxWidth()) { listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach {
+                        Text(it, color = Muted, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp)
+                    } }
                     Spacer(Modifier.height(9.dp))
                     val firstOffset = month.atDay(1).dayOfWeek.value - 1
                     val days = month.lengthOfMonth()
                     val cells = ((firstOffset + days + 6) / 7) * 7
-                    for (week in 0 until cells / 7) {
-                        Row(Modifier.fillMaxWidth()) {
-                            for (dayIndex in 0..6) {
-                                val day = week * 7 + dayIndex - firstOffset + 1
-                                Box(Modifier.weight(1f).height(43.dp), contentAlignment = Alignment.Center) {
-                                    if (day in 1..days) {
-                                        val date = month.atDay(day)
-                                        val isToday = date == today
-                                        val isSelected = date == selectedDate
-                                        val dayBackground by animateColorAsState(
-                                            targetValue = when {
-                                                isToday -> Orange
-                                                isSelected -> season.edge.copy(alpha = 0.28f)
-                                                else -> Color.Transparent
-                                            },
-                                            animationSpec = tween(180),
-                                            label = "day-highlight"
-                                        )
-                                        Box(
-                                            Modifier.size(35.dp).clip(CircleShape).background(dayBackground)
-                                                .clickable { selectedDate = date },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                day.toString(),
-                                                color = if (isToday) Night else MainText,
-                                                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                fontSize = 14.sp
-                                            )
-                                        }
+                    for (week in 0 until cells / 7) Row(Modifier.fillMaxWidth()) {
+                        for (dayIndex in 0..6) {
+                            val day = week * 7 + dayIndex - firstOffset + 1
+                            Box(Modifier.weight(1f).height(43.dp), contentAlignment = Alignment.Center) {
+                                if (day in 1..days) {
+                                    val date = month.atDay(day)
+                                    val dayBackground by animateColorAsState(
+                                        when { date == today -> Orange; date == selectedDate -> season.edge.copy(alpha = 0.32f); else -> Color.Transparent },
+                                        tween(180), label = "day-highlight")
+                                    Box(Modifier.size(35.dp).clip(CircleShape).background(dayBackground).clickable { selectedDate = date },
+                                        contentAlignment = Alignment.Center) {
+                                        Text(day.toString(), color = if (date == today) Night else MainText,
+                                            fontWeight = if (date == today || date == selectedDate) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
                                     }
+                                    if (tasks.any { it.date == date }) Box(Modifier.padding(top = 30.dp).size(3.dp).clip(CircleShape).background(season.detail))
                                 }
                             }
                         }
                     }
                     Spacer(Modifier.height(7.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f).height(1.dp).background(season.edge.copy(alpha = 0.22f)))
+                        Box(Modifier.weight(1f).height(1.dp).background(season.edge.copy(alpha = 0.35f)))
                         Text("  ${season.subtitle}  ", color = Muted, fontSize = 10.sp)
-                        Box(Modifier.weight(1f).height(1.dp).background(season.edge.copy(alpha = 0.22f)))
+                        Box(Modifier.weight(1f).height(1.dp).background(season.edge.copy(alpha = 0.35f)))
                     }
                 }
-
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(18.dp)
-                ) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Задачи", color = MainText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))),
-                                color = Muted,
-                                fontSize = 12.sp
-                            )
+                            Text(selectedDate.format(DateTimeFormatter.ofPattern("d MMMM", ru)), color = Muted, fontSize = 12.sp)
                         }
-                        Text("${tasks.count { it.done }}/${tasks.size}", color = season.detail, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${tasks.count { it.date == selectedDate && it.done }}/${tasks.count { it.date == selectedDate }}", color = season.detail, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(13.dp))
-                    if (tasks.isEmpty()) {
-                        Text("Пока задач нет. Добавь первое дело.", color = Muted, fontSize = 13.sp)
-                    } else {
-                        tasks.forEach { task ->
-                            TaskRow(task = task, accent = season.detail) {
-                                tasks = tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }
-                            }
-                        }
+                    val dayTasks = tasks.filter { it.date == selectedDate }.sortedBy { it.time }
+                    if (dayTasks.isEmpty()) Text("На этот день задач пока нет.", color = Muted, fontSize = 13.sp)
+                    else dayTasks.forEach { task ->
+                        TaskRow(task = task, accent = season.detail) { updateTasks(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }) }
                     }
                 }
-                Text(
-                    "Сезонное оформление меняется автоматически. Даты и задачи остаются в центре внимания.",
-                    color = Muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(bottom = 94.dp)
-                )
+                Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 100.dp))
             }
-
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(22.dp),
-                containerColor = Orange,
-                contentColor = Night
-            ) { Icon(Icons.Default.Add, contentDescription = "Добавить задачу") }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                FloatingActionButton(onClick = { showAddDialog = true }, containerColor = PanelAlt, contentColor = MainText) {
+                    Icon(Icons.Default.Add, contentDescription = "Добавить задачу")
+                }
+                Spacer(Modifier.width(18.dp))
+                FloatingActionButton(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        activity.startOfflineSpeech(
+                            onText = { phrase ->
+                                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
+                                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                            }, onError = { voiceMessage = it })
+                    } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }, containerColor = Orange, contentColor = Night) {
+                    Icon(Icons.Default.Mic, contentDescription = "Голосовая команда")
+                }
+            }
         }
     }
 
-    if (showAddDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            containerColor = Panel,
-            title = { Text("Новая задача", color = MainText) },
-            text = {
-                OutlinedTextField(
-                    value = newTaskTitle,
-                    onValueChange = { newTaskTitle = it },
-                    singleLine = true,
-                    label = { Text("Что нужно сделать?") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = MainText,
-                        unfocusedTextColor = MainText,
-                        focusedBorderColor = Orange,
-                        unfocusedBorderColor = Muted,
-                        focusedLabelColor = Orange,
-                        unfocusedLabelColor = Muted,
-                        cursorColor = Orange
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val title = newTaskTitle.trim()
-                    if (title.isNotEmpty()) {
-                        tasks = tasks + CalendarTask(nextTaskId++, title)
-                        newTaskTitle = ""
-                        showAddDialog = false
-                    }
-                }) { Text("Добавить", color = Orange) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Отмена", color = Muted) }
+    if (showAddDialog) AlertDialog(
+        onDismissRequest = { showAddDialog = false }, containerColor = Panel,
+        title = { Text("Новая задача", color = MainText) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = newTaskTitle, onValueChange = { newTaskTitle = it }, singleLine = true,
+                label = { Text("Что нужно сделать?") }, colors = fieldColors())
+            OutlinedTextField(value = newTaskTime, onValueChange = { newTaskTime = it }, singleLine = true,
+                label = { Text("Время, например 18:30") }, colors = fieldColors())
+        } },
+        confirmButton = { TextButton(onClick = {
+            val title = newTaskTitle.trim()
+            if (title.isNotEmpty()) {
+                updateTasks(tasks + CalendarTask(System.currentTimeMillis(), title, selectedDate, newTaskTime.trim()))
+                newTaskTitle = ""; newTaskTime = ""; showAddDialog = false
             }
+        }) { Text("Добавить", color = Orange) } },
+        dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Отмена", color = Muted) } }
+    )
+
+    if (showVoiceConfirm && pendingVoice != null) {
+        val command = pendingVoice!!
+        AlertDialog(onDismissRequest = { showVoiceConfirm = false; pendingVoice = null }, containerColor = Panel,
+            title = { Text(if (command.isMove) "Перенести задачу?" else "Создать задачу?", color = MainText) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(command.title, color = MainText, fontWeight = FontWeight.SemiBold)
+                Text("${command.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ru))} · ${command.time}", color = season.detail)
+                Text(if (command.isMove) "Существующая задача будет перенесена. Её напоминание потребуется обновить." else "Задача сохранится только в памяти этого телефона.", color = Muted, fontSize = 12.sp)
+            } },
+            confirmButton = { TextButton(onClick = {
+                if (command.isMove) {
+                    val target = tasks.firstOrNull { it.title == command.targetTitle }
+                    if (target != null) updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
+                } else updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time))
+                selectedDate = command.date
+                displayedMonth = command.date.year * 12 + command.date.monthValue - 1
+                showVoiceConfirm = false; pendingVoice = null
+                voiceMessage = "Изменения сохранены на этом устройстве."
+            }) { Text("Подтвердить", color = Orange) } },
+            dismissButton = { TextButton(onClick = { showVoiceConfirm = false; pendingVoice = null }) { Text("Отмена", color = Muted) } }
         )
     }
 }
 
 @Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = MainText, unfocusedTextColor = MainText, focusedBorderColor = Orange,
+    unfocusedBorderColor = Muted, focusedLabelColor = Orange, unfocusedLabelColor = Muted, cursorColor = Orange
+)
+
+@Composable
 private fun SeasonAtmosphere(season: SeasonStyle) {
-    val symbols = when (season.name) {
-        "ЗИМА" -> listOf("❄", "✧", "❅", "⛰")
-        "ВЕСНА" -> listOf("✿", "❀", "❧", "✧")
-        "ЛЕТО" -> listOf("☼", "✧", "△", "☀")
-        else -> listOf("🍂", "✦", "🍁", "❧")
+    val motifs = when (season.name) {
+        "ЗИМА" -> listOf("❄", "✧", "❅", "⛰", "✦")
+        "ВЕСНА" -> listOf("❀", "✿", "❧", "✧", "❀")
+        "ЛЕТО" -> listOf("☼", "✧", "△", "☀", "✦")
+        else -> listOf("🍂", "✦", "🍁", "❧", "🍂")
     }
-    Row(
-        Modifier.fillMaxWidth()
-            .height(62.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(season.edge.copy(alpha = 0.28f), season.glow.copy(alpha = 0.10f), PanelAlt.copy(alpha = 0.72f))))
-            .border(1.dp, season.edge.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(16.dp))
+        .background(Brush.horizontalGradient(listOf(season.edge.copy(alpha = 0.42f), season.glow.copy(alpha = 0.18f), PanelAlt.copy(alpha = 0.72f))))
+        .border(1.dp, season.edge.copy(alpha = 0.42f), RoundedCornerShape(16.dp)).padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("СЕЗОН NORTH", color = season.detail, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
             Text(season.subtitle, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            symbols.forEachIndexed { index, symbol ->
-                Text(symbol, color = season.detail.copy(alpha = if (index == 0) 0.95f else 0.55f), fontSize = if (index == 0) 23.sp else 16.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            motifs.forEachIndexed { index, symbol ->
+                Text(symbol, color = season.detail.copy(alpha = if (index % 2 == 0) 0.95f else 0.58f), fontSize = if (index == 0) 24.sp else 16.sp)
             }
         }
     }
@@ -309,17 +422,9 @@ private fun SeasonAtmosphere(season: SeasonStyle) {
 @Composable
 private fun SeasonMark(season: SeasonStyle) {
     Column(horizontalAlignment = Alignment.End) {
-        Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                .background(season.glow.copy(alpha = 0.10f))
-                .border(1.dp, season.edge.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                when (season.name) { "ЗИМА" -> "❄"; "ВЕСНА" -> "✿"; "ЛЕТО" -> "☼"; else -> "✦" },
-                color = season.detail,
-                fontSize = 20.sp
-            )
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(season.glow.copy(alpha = 0.16f))
+            .border(1.dp, season.edge.copy(alpha = 0.7f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Text(when (season.name) { "ЗИМА" -> "❄"; "ВЕСНА" -> "✿"; "ЛЕТО" -> "☼"; else -> "🍂" }, color = season.detail, fontSize = 20.sp)
         }
         Spacer(Modifier.height(4.dp))
         Text(season.name, color = season.detail, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
@@ -328,54 +433,31 @@ private fun SeasonMark(season: SeasonStyle) {
 
 @Composable
 private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
-    val sweep by animateFloatAsState(
-        targetValue = if (task.done) 1f else 0f,
-        animationSpec = tween(durationMillis = 620),
-        label = "task-burn"
-    )
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp))
-            .background(PanelAlt).clickable(onClick = onToggle).padding(horizontal = 11.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val sweep by animateFloatAsState(if (task.done) 1f else 0f, tween(620), label = "task-burn")
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp))
+        .background(PanelAlt).clickable(onClick = onToggle).padding(horizontal = 11.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            Box(
-                Modifier.fillMaxWidth().height(29.dp).align(Alignment.CenterStart)
-                    .graphicsLayer {
-                        scaleX = sweep
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                        alpha = 0.48f
-                    }
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFFFFC46B), Color(0xFFFF7628), Color(0xFF8F351B))))
-            )
-            Text(
-                task.title,
-                color = if (task.done) Muted else MainText,
-                fontSize = 14.sp,
-                textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None,
-                modifier = Modifier.align(Alignment.CenterStart).padding(vertical = 4.dp)
-            )
+            Box(Modifier.fillMaxWidth().height(29.dp).align(Alignment.CenterStart)
+                .graphicsLayer { scaleX = sweep; transformOrigin = TransformOrigin(0f, 0.5f); alpha = 0.48f }
+                .clip(RoundedCornerShape(7.dp)).background(Brush.horizontalGradient(listOf(Color(0xFFFFC46B), Color(0xFFFF7628), Color(0xFF8F351B)))))
+            Column(Modifier.align(Alignment.CenterStart)) {
+                Text(task.title, color = if (task.done) Muted else MainText, fontSize = 14.sp,
+                    textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None)
+                if (task.time.isNotBlank()) Text(task.time, color = accent, fontSize = 11.sp)
+            }
         }
         Spacer(Modifier.width(10.dp))
-        Box(
-            Modifier.size(25.dp).clip(CircleShape)
-                .background(if (task.done) accent else Color.Transparent)
-                .border(1.dp, if (task.done) accent else Muted, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(Modifier.size(25.dp).clip(CircleShape).background(if (task.done) accent else Color.Transparent)
+            .border(1.dp, if (task.done) accent else Muted, CircleShape), contentAlignment = Alignment.Center) {
             if (task.done) Icon(Icons.Default.Check, contentDescription = "Выполнено", tint = Night, modifier = Modifier.size(17.dp))
         }
     }
 }
 
-
 @Composable
 private fun MonthArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Box(
-        Modifier.size(38.dp).clip(CircleShape).background(PanelAlt).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(Modifier.size(38.dp).clip(CircleShape).background(PanelAlt).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = MainText)
     }
 }
