@@ -99,6 +99,14 @@ internal object CalendarWidgetRenderer {
                 }.ifBlank { "Все дела выполнены" }
             }
         }
+        val (background, seasonAccent) = when (today.monthValue) {
+            12, 1, 2 -> R.drawable.widget_winter_bg to android.graphics.Color.rgb(183, 203, 215)
+            3, 4, 5 -> R.drawable.widget_spring_bg to android.graphics.Color.rgb(168, 190, 145)
+            6, 7, 8 -> R.drawable.widget_summer_bg to android.graphics.Color.rgb(224, 182, 108)
+            else -> R.drawable.widget_autumn_bg to android.graphics.Color.rgb(194, 138, 97)
+        }
+        views.setInt(R.id.widget_root, "setBackgroundResource", background)
+        views.setTextColor(R.id.widget_count, seasonAccent)
         views.setTextViewText(R.id.widget_date, title)
         views.setTextViewText(R.id.widget_count, subtitle)
         views.setTextViewText(R.id.widget_tasks, lines)
