@@ -296,6 +296,7 @@ private fun voiceAgendaResponse(raw: String, tasks: List<CalendarTask>, base: Lo
     return if (parts.isEmpty()) "На сегодня задач нет. День свободен." else parts.joinToString("  ")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NorthCalendarScreen(activity: MainActivity) {
     val context = LocalContext.current
