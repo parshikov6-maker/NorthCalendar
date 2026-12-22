@@ -52,6 +52,10 @@ internal fun PlannerHomeScreen(
     var projectDraft by remember { mutableStateOf("") }
     var showProjectDialog by remember { mutableStateOf(false) }
     var selectedProject by remember { mutableStateOf<Long?>(null) }
+    var showTaskDialog by remember { mutableStateOf(false) }
+    var taskDraft by remember { mutableStateOf("") }
+    var taskProjectId by remember { mutableStateOf<Long?>(null) }
+    var taskParentId by remember { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize().background(PlannerBg)) {
         Column(
@@ -139,12 +143,35 @@ internal fun PlannerHomeScreen(
                                 color = PlannerOrange, trackColor = PlannerCard
                             )
                             if (selectedProject == project.id) {
-                                Text("Задачи проекта", color = PlannerMuted, fontSize = 12.sp)
-                                if (projectTasks.isEmpty()) Text("Задач пока нет. Их можно будет привязать к проекту при создании.", color = PlannerMuted, fontSize = 12.sp)
-                                projectTasks.forEach { task ->
-                                    PlannerTaskCard(task, onToggle = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Задачи проекта", color = PlannerMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        taskProjectId = project.id
+                                        taskParentId = null
+                                        taskDraft = ""
+                                        showTaskDialog = true
+                                    }) { Text("+ Задача", color = PlannerOrange) }
+                                }
+                                val rootTasks = projectTasks.filter { it.parentTaskId == null }
+                                if (rootTasks.isEmpty()) Text("Добавь первую задачу проекта.", color = PlannerMuted, fontSize = 12.sp)
+                                rootTasks.forEach { task ->
+                                    PlannerTaskCard(task, trailing = {
+                                        TextButton(onClick = {
+                                            taskProjectId = project.id
+                                            taskParentId = task.id
+                                            taskDraft = ""
+                                            showTaskDialog = true
+                                        }) { Text("+ Подзадача", color = PlannerOrange, fontSize = 11.sp) }
+                                    }, onToggle = {
                                         onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
                                     })
+                                    projectTasks.filter { it.parentTaskId == task.id }.forEach { child ->
+                                        Row(Modifier.padding(start = 18.dp)) {
+                                            PlannerTaskCard(child, subtitle = "Подзадача", onToggle = {
+                                                onTasksChange(tasks.map { if (it.id == child.id) it.copy(done = !it.done) else it })
+                                            })
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -197,6 +224,40 @@ internal fun PlannerHomeScreen(
             PlannerNavItem("PROJECTS", "Проекты", Icons.Default.Folder, section, onSectionChange)
             PlannerNavItem("CALENDAR", "Календарь", Icons.Default.CalendarMonth, section, onSectionChange)
         }
+    }
+
+    if (showTaskDialog) {
+        AlertDialog(
+            onDismissRequest = { showTaskDialog = false },
+            containerColor = PlannerPanel,
+            title = { Text(if (taskParentId == null) "Новая задача проекта" else "Новая подзадача", color = PlannerText) },
+            text = {
+                OutlinedTextField(
+                    value = taskDraft,
+                    onValueChange = { taskDraft = it },
+                    singleLine = true,
+                    placeholder = { Text("Что нужно сделать?") },
+                    colors = plannerFieldColors()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val title = taskDraft.trim()
+                    if (title.isNotEmpty()) {
+                        onTasksChange(tasks + CalendarTask(
+                            id = System.currentTimeMillis(),
+                            title = title,
+                            date = today,
+                            projectId = taskProjectId,
+                            parentTaskId = taskParentId
+                        ))
+                        taskDraft = ""
+                        showTaskDialog = false
+                    }
+                }) { Text("Добавить", color = PlannerOrange) }
+            },
+            dismissButton = { TextButton(onClick = { showTaskDialog = false }) { Text("Отмена", color = PlannerMuted) } }
+        )
     }
 
     if (showProjectDialog) {
