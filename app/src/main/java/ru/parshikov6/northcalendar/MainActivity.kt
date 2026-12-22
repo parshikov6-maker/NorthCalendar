@@ -466,9 +466,9 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                         TaskRow(task = task, accent = season.detail) { updateTasks(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }) }
                     }
                 }
-                Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 100.dp))
+                Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 155.dp))
             }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 78.dp).padding(top = 12.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 FloatingActionButton(onClick = { showAddDialog = true }, containerColor = PanelAlt, contentColor = MainText) {
                     Icon(Icons.Default.Add, contentDescription = "Добавить задачу")
@@ -491,6 +491,12 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     Icon(Icons.Default.Mic, contentDescription = "Голосовая команда")
                 }
             }
+            PlannerBottomNavigation(
+                section = selectedSection,
+                onSectionChange = { selectedSection = it },
+                tasks = tasks,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
