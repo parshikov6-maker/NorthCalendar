@@ -225,17 +225,7 @@ internal fun PlannerHomeScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
-        Row(
-            Modifier.fillMaxWidth().background(PlannerPanel).padding(horizontal = 8.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PlannerNavItem("TODAY", "Мой день", Icons.Default.Check, section, onSectionChange)
-            PlannerNavItem("INBOX", "Входящие", Icons.Default.Inbox, section, onSectionChange,
-                badge = tasks.count { it.inInbox && !it.done })
-            PlannerNavItem("PROJECTS", "Проекты", Icons.Default.Folder, section, onSectionChange)
-            PlannerNavItem("CALENDAR", "Календарь", Icons.Default.CalendarMonth, section, onSectionChange)
-        }
+        PlannerBottomNavigation(section, onSectionChange, tasks)
     }
 
     if (showTaskDialog) {
@@ -306,6 +296,26 @@ internal fun PlannerHomeScreen(
             },
             dismissButton = { TextButton(onClick = { showProjectDialog = false }) { Text("Отмена", color = PlannerMuted) } }
         )
+    }
+}
+
+@Composable
+internal fun PlannerBottomNavigation(
+    section: String,
+    onSectionChange: (String) -> Unit,
+    tasks: List<CalendarTask>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.fillMaxWidth().background(PlannerPanel).padding(horizontal = 8.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PlannerNavItem("TODAY", "Мой день", Icons.Default.Check, section, onSectionChange)
+        PlannerNavItem("INBOX", "Входящие", Icons.Default.Inbox, section, onSectionChange,
+            badge = tasks.count { it.inInbox && !it.done })
+        PlannerNavItem("PROJECTS", "Проекты", Icons.Default.Folder, section, onSectionChange)
+        PlannerNavItem("CALENDAR", "Календарь", Icons.Default.CalendarMonth, section, onSectionChange)
     }
 }
 
