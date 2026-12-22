@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -314,7 +315,7 @@ private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
                         alpha = 0.48f
                     }
                     .clip(RoundedCornerShape(7.dp))
-                    .background(BrushFire)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFFFC46B), Color(0xFFFF7628), Color(0xFF8F351B))))
             )
             Text(
                 task.title,
@@ -336,7 +337,6 @@ private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
     }
 }
 
-private val BrushFire = Color(0xFFFF8A32)
 
 @Composable
 private fun MonthArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
