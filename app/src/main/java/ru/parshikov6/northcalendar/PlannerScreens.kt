@@ -235,9 +235,27 @@ internal fun PlannerHomeScreen(
                     }
                     if (todayTasks.isEmpty()) EmptyPlannerState("День свободен", "Добавь задачу или запиши идею во входящие.")
                     todayTasks.forEach { task ->
-                        PlannerTaskCard(task, onEdit = { editTask(task) }, onToggle = {
+                        PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
                             onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
                         })
+                    }
+                    val upcoming = tasks.filter { !it.inInbox && !it.done && it.date.isAfter(today) }
+                        .groupBy { it.date }.toSortedMap()
+                    if (upcoming.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Дальше по плану", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        upcoming.forEach { (date, dayTasks) ->
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PlannerPanel).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", plannerRu)).replaceFirstChar { it.titlecase(plannerRu) },
+                                    color = PlannerOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                dayTasks.sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time }).forEach { task ->
+                                    PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
+                                        onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                                    })
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -441,8 +459,10 @@ private fun PlannerTaskCard(
         }
         trailing?.invoke()
         if (onMove != null) {
-            IconButton(onClick = onMove, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.CalendarMonth, contentDescription = "Перенести на другую дату", tint = PlannerOrange, modifier = Modifier.size(16.dp))
+            TextButton(onClick = onMove, modifier = Modifier.height(32.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = PlannerOrange, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(2.dp))
+                Text("Дата", color = PlannerOrange, fontSize = 10.sp)
             }
         }
         if (onEdit != null) {
