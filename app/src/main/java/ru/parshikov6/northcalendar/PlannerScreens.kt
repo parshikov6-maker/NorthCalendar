@@ -54,6 +54,7 @@ internal fun PlannerHomeScreen(
     var selectedProject by remember { mutableStateOf<Long?>(null) }
     var showTaskDialog by remember { mutableStateOf(false) }
     var taskDraft by remember { mutableStateOf("") }
+    var taskTimeDraft by remember { mutableStateOf("") }
     var taskProjectId by remember { mutableStateOf<Long?>(null) }
     var taskParentId by remember { mutableStateOf<Long?>(null) }
 
@@ -149,6 +150,7 @@ internal fun PlannerHomeScreen(
                                         taskProjectId = project.id
                                         taskParentId = null
                                         taskDraft = ""
+                                        taskTimeDraft = ""
                                         showTaskDialog = true
                                     }) { Text("+ Задача", color = PlannerOrange) }
                                 }
@@ -160,6 +162,7 @@ internal fun PlannerHomeScreen(
                                             taskProjectId = project.id
                                             taskParentId = task.id
                                             taskDraft = ""
+                                            taskTimeDraft = ""
                                             showTaskDialog = true
                                         }) { Text("+ Подзадача", color = PlannerOrange, fontSize = 11.sp) }
                                     }, onToggle = {
@@ -202,7 +205,16 @@ internal fun PlannerHomeScreen(
                             })
                         }
                     }
-                    Text("Сегодня", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Сегодня", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            taskProjectId = null
+                            taskParentId = null
+                            taskDraft = ""
+                            taskTimeDraft = ""
+                            showTaskDialog = true
+                        }) { Text("+ Задача", color = PlannerOrange) }
+                    }
                     if (todayTasks.isEmpty()) EmptyPlannerState("День свободен", "Добавь задачу или запиши идею во входящие.")
                     todayTasks.forEach { task ->
                         PlannerTaskCard(task, onToggle = {
@@ -230,28 +242,40 @@ internal fun PlannerHomeScreen(
         AlertDialog(
             onDismissRequest = { showTaskDialog = false },
             containerColor = PlannerPanel,
-            title = { Text(if (taskParentId == null) "Новая задача проекта" else "Новая подзадача", color = PlannerText) },
+            title = { Text(when { taskParentId != null -> "Новая подзадача"; taskProjectId != null -> "Новая задача проекта"; else -> "Новая задача" }, color = PlannerText) },
             text = {
-                OutlinedTextField(
-                    value = taskDraft,
-                    onValueChange = { taskDraft = it },
-                    singleLine = true,
-                    placeholder = { Text("Что нужно сделать?") },
-                    colors = plannerFieldColors()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = taskDraft,
+                        onValueChange = { taskDraft = it },
+                        singleLine = true,
+                        placeholder = { Text("Что нужно сделать?") },
+                        colors = plannerFieldColors()
+                    )
+                    OutlinedTextField(
+                        value = taskTimeDraft,
+                        onValueChange = { taskTimeDraft = it },
+                        singleLine = true,
+                        placeholder = { Text("Время, например 18:30 (необязательно)") },
+                        colors = plannerFieldColors()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val title = taskDraft.trim()
-                    if (title.isNotEmpty()) {
+                    val time = taskTimeDraft.trim()
+                    if (title.isNotEmpty() && (time.isBlank() || time.matches(Regex("\\d{2}:\\d{2}")))) {
                         onTasksChange(tasks + CalendarTask(
                             id = System.currentTimeMillis(),
                             title = title,
                             date = today,
+                            time = time,
                             projectId = taskProjectId,
                             parentTaskId = taskParentId
                         ))
                         taskDraft = ""
+                        taskTimeDraft = ""
                         showTaskDialog = false
                     }
                 }) { Text("Добавить", color = PlannerOrange) }
