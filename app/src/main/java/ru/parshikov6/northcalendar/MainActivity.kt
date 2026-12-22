@@ -89,7 +89,9 @@ private fun seasonFor(date: LocalDate): SeasonStyle = when (date.monthValue) {
 
 internal data class CalendarTask(
     val id: Long, val title: String, val date: LocalDate,
-    val time: String = "", val done: Boolean = false, val recurrence: String = "NONE"
+    val time: String = "", val done: Boolean = false, val recurrence: String = "NONE",
+    val description: String = "", val projectId: Long? = null, val parentTaskId: Long? = null,
+    val priority: Int = 0, val inInbox: Boolean = false
 )
 
 private class LocalTaskStore(context: android.content.Context) {
@@ -100,7 +102,7 @@ private class LocalTaskStore(context: android.content.Context) {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
-                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done"), item.optString("recurrence", "NONE")))
+                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done"), item.optString("recurrence", "NONE"), item.optString("description", ""), item.optLong("projectId", -1L).takeIf { it >= 0L }, item.optLong("parentTaskId", -1L).takeIf { it >= 0L }, item.optInt("priority", 0), item.optBoolean("inInbox", false)))
             }
         }
     }
@@ -108,7 +110,9 @@ private class LocalTaskStore(context: android.content.Context) {
         val array = JSONArray()
         tasks.forEach { task ->
             array.put(JSONObject().put("id", task.id).put("title", task.title)
-                .put("date", task.date.toString()).put("time", task.time).put("done", task.done).put("recurrence", task.recurrence))
+                .put("date", task.date.toString()).put("time", task.time).put("done", task.done).put("recurrence", task.recurrence)
+                .put("description", task.description).put("projectId", task.projectId ?: -1L)
+                .put("parentTaskId", task.parentTaskId ?: -1L).put("priority", task.priority).put("inInbox", task.inInbox))
         }
         prefs.edit().putString("tasks", array.toString()).apply()
     }
