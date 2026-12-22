@@ -307,6 +307,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, ru).replaceFirstChar { it.titlecase(ru) }
     var selectedDate by remember { mutableStateOf(today) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var movingCalendarTask by remember { mutableStateOf<CalendarTask?>(null) }
     var selectedSection by remember { mutableStateOf("TODAY") }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskTime by remember { mutableStateOf("") }
@@ -463,7 +464,9 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     val dayTasks = tasks.filter { it.date == selectedDate }.sortedBy { it.time }
                     if (dayTasks.isEmpty()) Text("На этот день задач пока нет.", color = Muted, fontSize = 13.sp)
                     else dayTasks.forEach { task ->
-                        TaskRow(task = task, accent = season.detail) { updateTasks(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }) }
+                        TaskRow(task = task, accent = season.detail,
+                            onToggle = { updateTasks(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }) },
+                            onMove = { movingCalendarTask = task })
                     }
                 }
                 Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 155.dp))
@@ -498,6 +501,39 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+    }
+
+    if (movingCalendarTask != null) {
+        val taskToMove = movingCalendarTask!!
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = taskToMove.date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { movingCalendarTask = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { millis ->
+                        val newDate = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        updateTasks(tasks.map { if (it.id == taskToMove.id) it.copy(date = newDate, inInbox = false) else it })
+                        selectedDate = newDate
+                        displayedMonth = newDate.year * 12 + newDate.monthValue - 1
+                    }
+                    movingCalendarTask = null
+                }) { Text("Перенести", color = Orange) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val newDate = today.plusDays(1)
+                        updateTasks(tasks.map { if (it.id == taskToMove.id) it.copy(date = newDate, inInbox = false) else it })
+                        selectedDate = newDate
+                        displayedMonth = newDate.year * 12 + newDate.monthValue - 1
+                        movingCalendarTask = null
+                    }) { Text("На завтра", color = Orange) }
+                    TextButton(onClick = { movingCalendarTask = null }) { Text("Отмена", color = Muted) }
+                }
+            }
+        ) { DatePicker(state = dateState) }
     }
 
     if (showAddDialog) AlertDialog(
@@ -594,7 +630,7 @@ private fun SeasonMark(season: SeasonStyle) {
 }
 
 @Composable
-private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
+private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit, onMove: () -> Unit) {
     val sweep by animateFloatAsState(if (task.done) 1f else 0f, tween(620), label = "task-burn")
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp))
         .background(PanelAlt).clickable(onClick = onToggle).padding(horizontal = 11.dp, vertical = 13.dp),
@@ -609,7 +645,10 @@ private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
                 if (task.time.isNotBlank()) Text(task.time, color = accent, fontSize = 11.sp)
             }
         }
-        Spacer(Modifier.width(10.dp))
+        IconButton(onClick = onMove, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Default.CalendarMonth, contentDescription = "Перенести на другую дату", tint = accent, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(4.dp))
         Box(Modifier.size(25.dp).clip(CircleShape).background(if (task.done) accent else Color.Transparent)
             .border(1.dp, if (task.done) accent else Muted, CircleShape), contentAlignment = Alignment.Center) {
             if (task.done) Icon(Icons.Default.Check, contentDescription = "Выполнено", tint = Night, modifier = Modifier.size(17.dp))
