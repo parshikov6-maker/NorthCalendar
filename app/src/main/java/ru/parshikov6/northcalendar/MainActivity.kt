@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -226,6 +227,13 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     var voiceMessage by remember { mutableStateOf("Голосовые команды обрабатываются локально на телефоне.") }
     var pendingVoice by remember { mutableStateOf<ParsedVoiceCommand?>(null) }
     var showVoiceConfirm by remember { mutableStateOf(false) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { } 
+    LaunchedEffect(Unit) {
+        TaskReminders.refresh(context, tasks)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     fun updateTasks(updated: List<CalendarTask>) { tasks = updated; store.save(updated); TaskReminders.refresh(context, updated) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
