@@ -37,6 +37,7 @@ private val PlannerText = Color(0xFFF4F4F5)
 private val PlannerMuted = Color(0xFF92959E)
 private val plannerRu = Locale("ru")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlannerHomeScreen(
     section: String,
