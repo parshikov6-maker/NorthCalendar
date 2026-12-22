@@ -113,10 +113,12 @@ private fun NorthCalendarScreen() {
                 Column(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
-                        .background(Panel)
-                        .border(1.dp, season.edge.copy(alpha = 0.58f), RoundedCornerShape(24.dp))
+                        .background(Brush.verticalGradient(listOf(season.glow.copy(alpha = 0.18f), Panel, Panel)))
+                        .border(1.dp, season.edge.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
                         .padding(18.dp)
                 ) {
+                    SeasonAtmosphere(season)
+                    Spacer(Modifier.height(15.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column {
                             AnimatedContent(
@@ -271,6 +273,36 @@ private fun NorthCalendarScreen() {
                 TextButton(onClick = { showAddDialog = false }) { Text("Отмена", color = Muted) }
             }
         )
+    }
+}
+
+@Composable
+private fun SeasonAtmosphere(season: SeasonStyle) {
+    val symbols = when (season.name) {
+        "ЗИМА" -> listOf("❄", "✧", "❅", "⛰")
+        "ВЕСНА" -> listOf("✿", "❀", "❧", "✧")
+        "ЛЕТО" -> listOf("☼", "✧", "△", "☀")
+        else -> listOf("🍂", "✦", "🍁", "❧")
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .height(62.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(season.edge.copy(alpha = 0.28f), season.glow.copy(alpha = 0.10f), PanelAlt.copy(alpha = 0.72f))))
+            .border(1.dp, season.edge.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("СЕЗОН NORTH", color = season.detail, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+            Text(season.subtitle, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            symbols.forEachIndexed { index, symbol ->
+                Text(symbol, color = season.detail.copy(alpha = if (index == 0) 0.95f else 0.55f), fontSize = if (index == 0) 23.sp else 16.sp)
+            }
+        }
     }
 }
 
