@@ -82,9 +82,9 @@ private fun seasonFor(date: LocalDate): SeasonStyle = when (date.monthValue) {
         listOf(Color(0xFF30221C), Color(0xFF1B1D22), Color(0xFF101114)))
 }
 
-private data class CalendarTask(
+internal data class CalendarTask(
     val id: Long, val title: String, val date: LocalDate,
-    val time: String = "", val done: Boolean = false
+    val time: String = "", val done: Boolean = false, val recurrence: String = "NONE"
 )
 
 private class LocalTaskStore(context: android.content.Context) {
@@ -95,7 +95,7 @@ private class LocalTaskStore(context: android.content.Context) {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
-                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done")))
+                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done"), item.optString("recurrence", "NONE")))
             }
         }
     }
@@ -103,7 +103,7 @@ private class LocalTaskStore(context: android.content.Context) {
         val array = JSONArray()
         tasks.forEach { task ->
             array.put(JSONObject().put("id", task.id).put("title", task.title)
-                .put("date", task.date.toString()).put("time", task.time).put("done", task.done))
+                .put("date", task.date.toString()).put("time", task.time).put("done", task.done).put("recurrence", task.recurrence))
         }
         prefs.edit().putString("tasks", array.toString()).apply()
     }
@@ -220,12 +220,14 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     var showAddDialog by remember { mutableStateOf(false) }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskTime by remember { mutableStateOf("") }
+    var newTaskRecurrence by remember { mutableStateOf("NONE") }
+    var recurrenceMenu by remember { mutableStateOf(false) }
     var tasks by remember { mutableStateOf(store.load()) }
     var voiceMessage by remember { mutableStateOf("Голосовые команды обрабатываются локально на телефоне.") }
     var pendingVoice by remember { mutableStateOf<ParsedVoiceCommand?>(null) }
     var showVoiceConfirm by remember { mutableStateOf(false) }
 
-    fun updateTasks(updated: List<CalendarTask>) { tasks = updated; store.save(updated) }
+    fun updateTasks(updated: List<CalendarTask>) { tasks = updated; store.save(updated); TaskReminders.refresh(context, updated) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) activity.startOfflineSpeech(
             onText = { phrase ->
@@ -354,12 +356,20 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 label = { Text("Что нужно сделать?") }, colors = fieldColors())
             OutlinedTextField(value = newTaskTime, onValueChange = { newTaskTime = it }, singleLine = true,
                 label = { Text("Время, например 18:30") }, colors = fieldColors())
+            Box {
+                OutlinedButton(onClick = { recurrenceMenu = true }) { Text("Повтор: " + when (newTaskRecurrence) { "DAILY" -> "Ежедневно"; "WEEKLY" -> "Еженедельно"; "MONTHLY" -> "Ежемесячно"; "YEARLY" -> "Ежегодно"; else -> "Не повторять" }, color = Orange) }
+                DropdownMenu(expanded = recurrenceMenu, onDismissRequest = { recurrenceMenu = false }) {
+                    listOf("NONE" to "Не повторять", "DAILY" to "Ежедневно", "WEEKLY" to "Еженедельно", "MONTHLY" to "Ежемесячно", "YEARLY" to "Ежегодно").forEach { (key, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { newTaskRecurrence = key; recurrenceMenu = false })
+                    }
+                }
+            }
         } },
         confirmButton = { TextButton(onClick = {
             val title = newTaskTitle.trim()
             if (title.isNotEmpty()) {
-                updateTasks(tasks + CalendarTask(System.currentTimeMillis(), title, selectedDate, newTaskTime.trim()))
-                newTaskTitle = ""; newTaskTime = ""; showAddDialog = false
+                updateTasks(tasks + CalendarTask(System.currentTimeMillis(), title, selectedDate, newTaskTime.trim(), recurrence = newTaskRecurrence))
+                newTaskTitle = ""; newTaskTime = ""; newTaskRecurrence = "NONE"; showAddDialog = false
             }
         }) { Text("Добавить", color = Orange) } },
         dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Отмена", color = Muted) } }
@@ -372,7 +382,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(command.title, color = MainText, fontWeight = FontWeight.SemiBold)
                 Text("${command.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ru))} · ${command.time}", color = season.detail)
-                Text(if (command.isMove) "Существующая задача будет перенесена. Её напоминание потребуется обновить." else "Задача сохранится только в памяти этого телефона.", color = Muted, fontSize = 12.sp)
+                Text(if (command.isMove) "Существующая задача будет перенесена, напоминание автоматически обновится." else "Задача сохранится на телефоне. Напоминание будет локальным.", color = Muted, fontSize = 12.sp)
             } },
             confirmButton = { TextButton(onClick = {
                 if (command.isMove) {
