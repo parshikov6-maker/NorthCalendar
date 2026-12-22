@@ -281,7 +281,7 @@ internal fun PlannerHomeScreen(
                         colors = plannerFieldColors()
                     )
                     TextButton(onClick = { taskPriorityDraft = (taskPriorityDraft + 1) % 3 }) {
-                        Text("Приоритет: \${listOf("обычный", "важный", "срочный")[taskPriorityDraft]}  ·  изменить", color = PlannerOrange)
+                        Text("Приоритет: " + listOf("Обычный", "Важный", "Срочный")[taskPriorityDraft] + " · изменить", color = PlannerOrange)
                     }
                 }
             },
