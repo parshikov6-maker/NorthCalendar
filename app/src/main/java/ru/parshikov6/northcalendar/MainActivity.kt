@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -295,6 +297,11 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     }
 
     fun updateTasks(updated: List<CalendarTask>) { tasks = updated; store.save(updated); TaskReminders.refresh(context, updated) }
+    fun changeMonth(delta: Int) {
+        val next = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).plusMonths(delta.toLong())
+        displayedMonth = next.year * 12 + next.monthValue - 1
+        selectedDate = next.atDay(selectedDate.dayOfMonth.coerceAtMost(next.lengthOfMonth()))
+    }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) activity.startOfflineSpeech(
             onText = { phrase ->
@@ -326,7 +333,22 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                         .background(Brush.verticalGradient(season.background))
-                        .border(1.dp, season.edge.copy(alpha = 0.85f), RoundedCornerShape(24.dp)).padding(18.dp)
+                        .border(1.dp, season.edge.copy(alpha = 0.85f), RoundedCornerShape(24.dp))
+                        .pointerInput(displayedMonth) {
+                            var dragTotal = 0f
+                            var changed = false
+                            detectHorizontalDragGestures(
+                                onDragEnd = { dragTotal = 0f; changed = false },
+                                onDragCancel = { dragTotal = 0f; changed = false }
+                            ) { _, amount ->
+                                if (!changed) {
+                                    dragTotal += amount
+                                    if (dragTotal <= -70f) { changeMonth(1); changed = true }
+                                    else if (dragTotal >= 70f) { changeMonth(-1); changed = true }
+                                }
+                            }
+                        }
+                        .padding(18.dp)
                 ) {
                     SeasonAtmosphere(season)
                     Spacer(Modifier.height(15.dp))
@@ -339,9 +361,9 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                             
                         }
                         Row {
-                            MonthArrow(Icons.Default.ChevronLeft) { displayedMonth--; selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1) }
+                            MonthArrow(Icons.Default.ChevronLeft) { changeMonth(-1) }
                             Spacer(Modifier.width(6.dp))
-                            MonthArrow(Icons.Default.ChevronRight) { displayedMonth++; selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1) }
+                            MonthArrow(Icons.Default.ChevronRight) { changeMonth(1) }
                         }
                     }
                     Spacer(Modifier.height(17.dp))
