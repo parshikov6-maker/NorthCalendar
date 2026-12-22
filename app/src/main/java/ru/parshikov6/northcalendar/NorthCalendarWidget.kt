@@ -8,48 +8,126 @@ import android.content.Intent
 import android.widget.RemoteViews
 import org.json.JSONArray
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-class NorthCalendarWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ids.forEach { updateOne(context, manager, it) }
+internal enum class CalendarWidgetKind { MONTH, WEEK, UPCOMING, LIST }
+
+internal object CalendarWidgetRenderer {
+    fun refreshAll(context: Context) {
+        updateProvider(context, MonthCalendarWidget::class.java, CalendarWidgetKind.MONTH)
+        updateProvider(context, WeekCalendarWidget::class.java, CalendarWidgetKind.WEEK)
+        updateProvider(context, UpcomingCalendarWidget::class.java, CalendarWidgetKind.UPCOMING)
+        updateProvider(context, TaskListCalendarWidget::class.java, CalendarWidgetKind.LIST)
     }
 
-    companion object {
-        fun refresh(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, NorthCalendarWidget::class.java))
-            ids.forEach { updateOne(context, manager, it) }
-        }
+    private fun updateProvider(context: Context, provider: Class<out AppWidgetProvider>, kind: CalendarWidgetKind) {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, provider))
+        ids.forEach { id -> updateOne(context, manager, id, kind) }
+    }
 
-        private fun updateOne(context: Context, manager: AppWidgetManager, id: Int) {
-            val views = RemoteViews(context.packageName, R.layout.widget_north_calendar)
-            val prefs = context.getSharedPreferences("north_calendar_local", Context.MODE_PRIVATE)
-            val array = runCatching { JSONArray(prefs.getString("tasks", "[]")) }.getOrNull() ?: JSONArray()
-            val today = LocalDate.now()
-            val dateText = today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
-            val upcoming = buildList {
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
-                    if (!item.optBoolean("done") && !date.isBefore(today)) {
-                        add(date to (item.optString("time") to item.optString("title")))
+    fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray, kind: CalendarWidgetKind) {
+        ids.forEach { updateOne(context, manager, it, kind) }
+    }
+
+    private fun updateOne(context: Context, manager: AppWidgetManager, id: Int, kind: CalendarWidgetKind) {
+        val views = RemoteViews(context.packageName, R.layout.widget_north_calendar)
+        val prefs = context.getSharedPreferences("north_calendar_local", Context.MODE_PRIVATE)
+        val array = runCatching { JSONArray(prefs.getString("tasks", "[]")) }.getOrNull() ?: JSONArray()
+        val today = LocalDate.now()
+        data class Item(val date: LocalDate, val time: String, val title: String, val done: Boolean)
+        val all = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
+                add(Item(date, item.optString("time"), item.optString("title"), item.optBoolean("done")))
+            }
+        }
+        val upcoming = all.filter { !it.done && !it.date.isBefore(today) }
+            .sortedWith(compareBy<Item> { it.date }.thenBy { it.time })
+        val title: String
+        val subtitle: String
+        val lines: String
+        when (kind) {
+            CalendarWidgetKind.MONTH -> {
+                val month = YearMonth.from(today)
+                title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru")))
+                    .replaceFirstChar { it.titlecase(Locale("ru")) }
+                subtitle = "Пн  Вт  Ср  Чт  Пт  Сб  Вс"
+                val offset = month.atDay(1).dayOfWeek.value - 1
+                val cells = ((offset + month.lengthOfMonth() + 6) / 7) * 7
+                val marked = upcoming.filter { YearMonth.from(it.date) == month }.map { it.date.dayOfMonth }.toSet()
+                lines = (0 until cells).chunked(7).joinToString("\n") { week ->
+                    week.joinToString("  ") { cell ->
+                        val day = cell - offset + 1
+                        if (day in 1..month.lengthOfMonth()) {
+                            val label = if (day in marked) "•$day" else day.toString()
+                            label.padStart(3, ' ')
+                        } else "   "
                     }
                 }
-            }.sortedWith(compareBy<Pair<LocalDate, Pair<String, String>>> { it.first }.thenBy { it.second.first })
-            views.setTextViewText(R.id.widget_date, dateText.replaceFirstChar { it.titlecase(Locale("ru")) })
-            views.setTextViewText(R.id.widget_count, "Дел: ${upcoming.size}")
-            val lines = upcoming.take(3).joinToString("\n") { (date, details) ->
-                val day = if (date == today) "Сегодня" else date.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru")))
-                "$day · ${details.first}  ${details.second}"
-            }.ifBlank { "Планов пока нет" }
-            views.setTextViewText(R.id.widget_tasks, lines)
-            val open = Intent(context, MainActivity::class.java)
-            val click = android.app.PendingIntent.getActivity(context, id, open,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
-            views.setOnClickPendingIntent(R.id.widget_root, click)
-            manager.updateAppWidget(id, views)
+            }
+            CalendarWidgetKind.WEEK -> {
+                val start = today.with(java.time.DayOfWeek.MONDAY)
+                val end = start.plusDays(6)
+                title = "Эта неделя"
+                subtitle = start.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru"))) +
+                    " — " + end.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru")))
+                lines = upcoming.filter { !it.date.isBefore(start) && !it.date.isAfter(end) }
+                    .take(6).joinToString("\n") { item ->
+                        val day = item.date.format(DateTimeFormatter.ofPattern("EEE d", Locale("ru")))
+                        "$day · ${item.time}  ${item.title}"
+                    }.ifBlank { "На этой неделе задач нет" }
+            }
+            CalendarWidgetKind.UPCOMING -> {
+                title = "Ближайшие события"
+                subtitle = today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
+                    .replaceFirstChar { it.titlecase(Locale("ru")) }
+                lines = upcoming.take(3).joinToString("\n") { item ->
+                    val day = if (item.date == today) "Сегодня" else item.date.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru")))
+                    "$day · ${item.time}  ${item.title}"
+                }.ifBlank { "Планов пока нет" }
+            }
+            CalendarWidgetKind.LIST -> {
+                title = "Список дел"
+                subtitle = "${upcoming.size} активных задач"
+                lines = upcoming.take(8).joinToString("\n") { item ->
+                    val day = if (item.date == today) "Сегодня" else item.date.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru")))
+                    "○ $day  ${item.time}  ${item.title}"
+                }.ifBlank { "Все дела выполнены" }
+            }
         }
+        views.setTextViewText(R.id.widget_date, title)
+        views.setTextViewText(R.id.widget_count, subtitle)
+        views.setTextViewText(R.id.widget_tasks, lines)
+        val open = Intent(context, MainActivity::class.java)
+        val click = android.app.PendingIntent.getActivity(context, id, open,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+        views.setOnClickPendingIntent(R.id.widget_root, click)
+        manager.updateAppWidget(id, views)
     }
+}
+
+class NorthCalendarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.UPCOMING)
+    companion object { fun refresh(context: Context) = CalendarWidgetRenderer.refreshAll(context) }
+}
+class MonthCalendarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.MONTH)
+}
+class WeekCalendarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.WEEK)
+}
+class UpcomingCalendarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.UPCOMING)
+}
+class TaskListCalendarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.LIST)
 }
