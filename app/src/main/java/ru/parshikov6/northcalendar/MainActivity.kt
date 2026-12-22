@@ -279,6 +279,22 @@ private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: Loca
     return ParsedVoiceCommand(title, date ?: base, time, false, null, isInbox = inbox || date == null)
 }
 
+private fun voiceAgendaResponse(raw: String, tasks: List<CalendarTask>, base: LocalDate): String? {
+    val phrase = raw.lowercase(ru)
+    val asksToday = listOf("что у меня сегодня", "что сегодня", "план на сегодня", "мои задачи на сегодня").any { it in phrase }
+    if (!asksToday) return null
+    val overdue = tasks.filter { !it.done && !it.inInbox && it.date.isBefore(base) }.sortedBy { it.date }
+    val today = tasks.filter { !it.done && !it.inInbox && it.date == base }
+        .sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time })
+    val parts = buildList {
+        if (overdue.isNotEmpty()) add("Просрочено: " + overdue.joinToString("; ") { it.title })
+        if (today.isNotEmpty()) add("Сегодня: " + today.joinToString("; ") {
+            if (it.time.isBlank()) it.title else "${it.time} — ${it.title}"
+        })
+    }
+    return if (parts.isEmpty()) "На сегодня задач нет. День свободен." else parts.joinToString("  ")
+}
+
 @Composable
 private fun NorthCalendarScreen(activity: MainActivity) {
     val context = LocalContext.current
@@ -316,9 +332,12 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) activity.startOfflineSpeech(
             onText = { phrase ->
-                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
-                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Скажи, например: «Перенеси тренировку на завтра на 20:00»."
-                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                val agenda = voiceAgendaResponse(phrase, tasks, LocalDate.now())
+                if (agenda != null) voiceMessage = agenda else {
+                    val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                    if (parsed == null) voiceMessage = "Не понял команду или найдено несколько подходящих задач. Уточни название. Например: «Перенеси тренировку на завтра на 20:00»."
+                    else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                }
             },
             onFailure = { voiceMessage = it },
             onListening = { voiceMessage = "Слушаю… говори команду." },
@@ -337,9 +356,12 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         activity.startOfflineSpeech(
                             onText = { phrase ->
-                                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
-                                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
-                                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                val agenda = voiceAgendaResponse(phrase, tasks, LocalDate.now())
+                                if (agenda != null) voiceMessage = agenda else {
+                                    val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                                    if (parsed == null) voiceMessage = "Не понял команду или найдено несколько подходящих задач. Уточни название. Пример: «Завтра в 15:30 забрать посылку»."
+                                    else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                }
                             },
                             onFailure = { voiceMessage = it },
                             onListening = { voiceMessage = "Слушаю… говори команду." },
@@ -455,9 +477,12 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         activity.startOfflineSpeech(
                             onText = { phrase ->
-                                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
-                                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
-                                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                val agenda = voiceAgendaResponse(phrase, tasks, LocalDate.now())
+                                if (agenda != null) voiceMessage = agenda else {
+                                    val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                                    if (parsed == null) voiceMessage = "Не понял команду или найдено несколько подходящих задач. Уточни название. Пример: «Завтра в 15:30 забрать посылку»."
+                                    else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                }
                             }, onFailure = { voiceMessage = it }, onListening = { voiceMessage = "Слушаю… говори команду." },
                             onRetry = { attempt -> voiceMessage = "Распознавание прервалось. Повторяю попытку $attempt из 2…" })
                     } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
