@@ -261,7 +261,8 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Скажи, например: «Перенеси тренировку на завтра на 20:00»."
                 else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
             },
-            onFailure = { voiceMessage = it }
+            onFailure = { voiceMessage = it },
+            onListening = { voiceMessage = "Слушаю… говори команду." }
         ) else voiceMessage = "Для голосового ввода нужно разрешение на микрофон."
     }
 
