@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Sun
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -192,7 +191,7 @@ internal fun PlannerHomeScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PlannerNavItem("TODAY", "Мой день", Icons.Default.Sun, section, onSectionChange)
+            PlannerNavItem("TODAY", "Мой день", Icons.Default.Check, section, onSectionChange)
             PlannerNavItem("INBOX", "Входящие", Icons.Default.Inbox, section, onSectionChange,
                 badge = tasks.count { it.inInbox && !it.done })
             PlannerNavItem("PROJECTS", "Проекты", Icons.Default.Folder, section, onSectionChange)
