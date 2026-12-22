@@ -233,8 +233,7 @@ private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: Loca
     val text = raw.lowercase(ru).replace(",", " ").replace(Regex("\\s+"), " ").trim()
     val move = Regex("^(перенеси|перенести|сдвинь|передвинь)\\s+").containsMatchIn(text)
     val complete = Regex("^(заверши|завершить|выполни|отметь|закрой)\\s+").containsMatchIn(text)
-    val inbox = !move && !complete && (text.startsWith("запиши ") || text.startsWith("добавь ") ||
-        text.startsWith("сохрани ") || "во входящие" in text || "во входящие задачи" in text)
+    val inbox = !move && !complete && ("во входящие" in text || "во входящие задачи" in text)
     val timeMatch = Regex("(?:в\\s*)?(\\d{1,2})[:.](\\d{2})").find(text)
     val time = timeMatch?.let {
         val h = it.groupValues[1].toIntOrNull() ?: return@let ""
