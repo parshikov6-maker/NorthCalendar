@@ -62,6 +62,7 @@ internal fun PlannerHomeScreen(
     var taskDateDraft by remember { mutableStateOf(today.toString()) }
     var taskDescriptionDraft by remember { mutableStateOf("") }
     var taskPriorityDraft by remember { mutableIntStateOf(0) }
+    var movingTask by remember { mutableStateOf<CalendarTask?>(null) }
 
     fun editTask(task: CalendarTask) {
         editingTaskId = task.id
@@ -122,7 +123,7 @@ internal fun PlannerHomeScreen(
                     Text("Неразобранные · ${incoming.size}", color = PlannerMuted, fontSize = 13.sp)
                     if (incoming.isEmpty()) EmptyPlannerState("Пока пусто", "Добавляй сюда мысли и дела, а дату назначишь позже.")
                     incoming.forEach { task ->
-                        PlannerTaskCard(task, onEdit = { editTask(task) }, trailing = {
+                        PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, trailing = {
                             TextButton(onClick = {
                                 onTasksChange(tasks.map { if (it.id == task.id) it.copy(date = today, inInbox = false) else it })
                             }) { Text("На сегодня", color = PlannerOrange) }
@@ -131,7 +132,7 @@ internal fun PlannerHomeScreen(
                         })
                     }
                     tasks.filter { it.inInbox && it.done }.forEach { task ->
-                        PlannerTaskCard(task, onEdit = { editTask(task) }, onToggle = {
+                        PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
                             onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
                         })
                     }
@@ -174,7 +175,7 @@ internal fun PlannerHomeScreen(
                                 val rootTasks = projectTasks.filter { it.parentTaskId == null }
                                 if (rootTasks.isEmpty()) Text("Добавь первую задачу проекта.", color = PlannerMuted, fontSize = 12.sp)
                                 rootTasks.forEach { task ->
-                                    PlannerTaskCard(task, onEdit = { editTask(task) }, trailing = {
+                                    PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, trailing = {
                                         TextButton(onClick = {
                                             taskProjectId = project.id
                                             taskParentId = task.id
@@ -187,7 +188,7 @@ internal fun PlannerHomeScreen(
                                     })
                                     projectTasks.filter { it.parentTaskId == task.id }.forEach { child ->
                                         Row(Modifier.padding(start = 18.dp)) {
-                                            PlannerTaskCard(child, subtitle = "Подзадача", onEdit = { editTask(child) }, onToggle = {
+                                            PlannerTaskCard(child, subtitle = "Подзадача", onEdit = { editTask(child) }, onMove = { movingTask = child }, onToggle = {
                                                 onTasksChange(tasks.map { if (it.id == child.id) it.copy(done = !it.done) else it })
                                             })
                                         }
@@ -217,7 +218,7 @@ internal fun PlannerHomeScreen(
                     if (overdue.isNotEmpty()) {
                         Text("Просрочено · ${overdue.size}", color = Color(0xFFFF9A72), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         overdue.forEach { task ->
-                            PlannerTaskCard(task, subtitle = task.date.format(DateTimeFormatter.ofPattern("d MMM", plannerRu)), onEdit = { editTask(task) }, onToggle = {
+                            PlannerTaskCard(task, subtitle = task.date.format(DateTimeFormatter.ofPattern("d MMM", plannerRu)), onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
                                 onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
                             })
                         }
@@ -243,6 +244,34 @@ internal fun PlannerHomeScreen(
             Spacer(Modifier.height(12.dp))
         }
         PlannerBottomNavigation(section, onSectionChange, tasks)
+    }
+
+    if (movingTask != null) {
+        val taskToMove = movingTask!!
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = taskToMove.date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { movingTask = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { millis ->
+                        val newDate = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        onTasksChange(tasks.map { if (it.id == taskToMove.id) it.copy(date = newDate, inInbox = false) else it })
+                    }
+                    movingTask = null
+                }) { Text("Перенести", color = PlannerOrange) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        onTasksChange(tasks.map { if (it.id == taskToMove.id) it.copy(date = today.plusDays(1), inInbox = false) else it })
+                        movingTask = null
+                    }) { Text("На завтра", color = PlannerOrange) }
+                    TextButton(onClick = { movingTask = null }) { Text("Отмена", color = PlannerMuted) }
+                }
+            }
+        ) { DatePicker(state = dateState) }
     }
 
     if (showTaskDialog) {
@@ -361,7 +390,7 @@ internal fun PlannerBottomNavigation(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier.fillMaxWidth().background(PlannerPanel).padding(horizontal = 8.dp, vertical = 9.dp),
+        modifier.fillMaxWidth().background(PlannerPanel).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -393,6 +422,7 @@ private fun PlannerTaskCard(
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
+    onMove: (() -> Unit)? = null,
     onToggle: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PlannerCard)
@@ -410,6 +440,11 @@ private fun PlannerTaskCard(
             if (task.description.isNotBlank()) Text(task.description, color = PlannerMuted, fontSize = 11.sp, maxLines = 2)
         }
         trailing?.invoke()
+        if (onMove != null) {
+            IconButton(onClick = onMove, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Default.CalendarMonth, contentDescription = "Перенести на другую дату", tint = PlannerOrange, modifier = Modifier.size(16.dp))
+            }
+        }
         if (onEdit != null) {
             IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
                 Icon(Icons.Default.Edit, contentDescription = "Изменить задачу", tint = PlannerMuted, modifier = Modifier.size(15.dp))
