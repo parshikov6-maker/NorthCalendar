@@ -131,7 +131,7 @@ internal fun PlannerHomeScreen(
                         })
                     }
                     tasks.filter { it.inInbox && it.done }.forEach { task ->
-                        PlannerTaskCard(task, onToggle = {
+                        PlannerTaskCard(task, onEdit = { editTask(task) }, onToggle = {
                             onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
                         })
                     }
@@ -234,7 +234,7 @@ internal fun PlannerHomeScreen(
                     }
                     if (todayTasks.isEmpty()) EmptyPlannerState("День свободен", "Добавь задачу или запиши идею во входящие.")
                     todayTasks.forEach { task ->
-                        PlannerTaskCard(task, onToggle = {
+                        PlannerTaskCard(task, onEdit = { editTask(task) }, onToggle = {
                             onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
                         })
                     }
