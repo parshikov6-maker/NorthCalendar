@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -118,7 +120,25 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme { NorthCalendarScreen(this) } }
     }
 
-    fun startOfflineSpeech(onText: (String) -> Unit, onFailure: (String) -> Unit, onListening: () -> Unit = {}) {
+    private val speechHandler = Handler(Looper.getMainLooper())
+    private var speechSession = 0
+
+    fun startOfflineSpeech(onText: (String) -> Unit, onFailure: (String) -> Unit, onListening: () -> Unit = {}, onRetry: (Int) -> Unit = {}) {
+        speechSession++
+        val session = speechSession
+        speechHandler.removeCallbacksAndMessages(null)
+        startOfflineSpeechAttempt(session, 0, onText, onFailure, onListening, onRetry)
+    }
+
+    private fun startOfflineSpeechAttempt(
+        session: Int,
+        attempt: Int,
+        onText: (String) -> Unit,
+        onFailure: (String) -> Unit,
+        onListening: () -> Unit,
+        onRetry: (Int) -> Unit
+    ) {
+        if (session != speechSession) return
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             onFailure("На телефоне не найден локальный распознаватель речи. Проверь системную службу голосового ввода и офлайн-пакет русского языка. Интернет не используется.")
             return
@@ -127,20 +147,38 @@ class MainActivity : ComponentActivity() {
             recognizer?.destroy()
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
                 speech.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { onListening() }
+                    override fun onReadyForSpeech(params: Bundle?) { if (session == speechSession) onListening() }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
                     override fun onError(error: Int) {
+                        if (session != speechSession) return
+                        val retryable = error == SpeechRecognizer.ERROR_NETWORK ||
+                            error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_SERVER ||
+                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                            error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                        if (retryable && attempt < 2) {
+                            recognizer?.destroy()
+                            recognizer = null
+                            onRetry(attempt + 1)
+                            speechHandler.postDelayed({
+                                if (session == speechSession) {
+                                    startOfflineSpeechAttempt(session, attempt + 1, onText, onFailure, onListening, onRetry)
+                                }
+                            }, 700L)
+                            return
+                        }
                         val message = when (error) {
                             SpeechRecognizer.ERROR_AUDIO -> "Ошибка записи звука. Проверь микрофон и разрешение для North Calendar."
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на микрофон. Разреши его в настройках приложения."
                             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "Локальный распознаватель не поддерживает русский язык."
                             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Не установлен офлайн-пакет русского языка. Скачай русский язык для офлайн-распознавания в настройках голосового ввода телефона."
                             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-                                "Локальное распознавание завершилось ошибкой. Облачный режим отключён; проверь наличие офлайн-пакета русского языка."
-                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Речь не распознана. Говори после сигнала и попробуй ещё раз."
+                                "Локальный распознаватель не отвечает даже после повторных попыток. Проверь офлайн-пакет русского языка и системную службу голосового ввода."
+                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не расслышал команду после нескольких попыток. Нажми микрофон и говори сразу после сигнала."
                             else -> "Ошибка распознавания речи (код $error). Проверь офлайн-распознаватель в настройках телефона."
                         }
                         recognizer?.destroy()
@@ -148,7 +186,10 @@ class MainActivity : ComponentActivity() {
                         onFailure(message)
                     }
                     override fun onResults(results: Bundle?) {
+                        if (session != speechSession) return
                         val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        recognizer?.destroy()
+                        recognizer = null
                         if (phrase.isNullOrBlank()) onFailure("Не удалось разобрать фразу.") else onText(phrase)
                     }
                     override fun onPartialResults(partialResults: Bundle?) {}
@@ -165,7 +206,7 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             recognizer?.destroy()
             recognizer = null
-            onFailure("Не удалось запустить локальный распознаватель: ${it.localizedMessage ?: "неизвестная ошибка"}")
+            if (session == speechSession) onFailure("Не удалось запустить локальный распознаватель: ${it.localizedMessage ?: "неизвестная ошибка"}")
         }
     }
 
@@ -262,7 +303,8 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
             },
             onFailure = { voiceMessage = it },
-            onListening = { voiceMessage = "Слушаю… говори команду." }
+            onListening = { voiceMessage = "Слушаю… говори команду." },
+            onRetry = { attempt -> voiceMessage = "Распознавание прервалось. Повторяю попытку $attempt из 2…" }
         ) else voiceMessage = "Для голосового ввода нужно разрешение на микрофон."
     }
 
@@ -362,7 +404,8 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                                 val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
                                 if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
                                 else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
-                            }, onFailure = { voiceMessage = it }, onListening = { voiceMessage = "Слушаю… говори команду." })
+                            }, onFailure = { voiceMessage = it }, onListening = { voiceMessage = "Слушаю… говори команду." },
+                            onRetry = { attempt -> voiceMessage = "Распознавание прервалось. Повторяю попытку $attempt из 2…" })
                     } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }, containerColor = Orange, contentColor = Night) {
                     Icon(Icons.Default.Mic, contentDescription = "Голосовая команда")
