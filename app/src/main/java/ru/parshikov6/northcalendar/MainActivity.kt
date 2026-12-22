@@ -118,21 +118,35 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme { NorthCalendarScreen(this) } }
     }
 
-    fun startOfflineSpeech(onText: (String) -> Unit, onFailure: (String) -> Unit) {
+    fun startOfflineSpeech(onText: (String) -> Unit, onFailure: (String) -> Unit, onListening: () -> Unit = {}) {
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            onFailure("На телефоне нет доступного локального распознавания речи. Интернет-распознавание не используется.")
+            onFailure("На телефоне не найден локальный распознаватель речи. Проверь системную службу голосового ввода и офлайн-пакет русского языка. Интернет не используется.")
             return
         }
         runCatching {
             recognizer?.destroy()
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
                 speech.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onReadyForSpeech(params: Bundle?) { onListening() }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) { onFailure("Не удалось распознать речь. Попробуй ещё раз.") }
+                    override fun onError(error: Int) {
+                        val message = when (error) {
+                            SpeechRecognizer.ERROR_AUDIO -> "Ошибка записи звука. Проверь микрофон и разрешение для North Calendar."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на микрофон. Разреши его в настройках приложения."
+                            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "Локальный распознаватель не поддерживает русский язык."
+                            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Не установлен офлайн-пакет русского языка. Скачай русский язык для офлайн-распознавания в настройках голосового ввода телефона."
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+                                "Локальное распознавание завершилось ошибкой. Облачный режим отключён; проверь наличие офлайн-пакета русского языка."
+                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Речь не распознана. Говори после сигнала и попробуй ещё раз."
+                            else -> "Ошибка распознавания речи (код $error). Проверь офлайн-распознаватель в настройках телефона."
+                        }
+                        recognizer?.destroy()
+                        recognizer = null
+                        onFailure(message)
+                    }
                     override fun onResults(results: Bundle?) {
                         val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                         if (phrase.isNullOrBlank()) onFailure("Не удалось разобрать фразу.") else onText(phrase)
@@ -148,7 +162,11 @@ class MainActivity : ComponentActivity() {
                 }
                 speech.startListening(intent)
             }
-        }.onFailure { onFailure("Не удалось запустить локальное распознавание.") }
+        }.onFailure {
+            recognizer?.destroy()
+            recognizer = null
+            onFailure("Не удалось запустить локальный распознаватель: ${it.localizedMessage ?: "неизвестная ошибка"}")
+        }
     }
 
     override fun onDestroy() {
@@ -194,14 +212,14 @@ private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: Loca
         .replace(Regex("\\b(сегодня|завтра|послезавтра|понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|воскресенье)\\b"), " ")
         .replace(Regex("\\b(на|в|к|по|пожалуйста|мне|напомни|создай|добавь|запланируй|перенеси|перенести|сдвинь|передвинь|задачу|задача)\\b"), " ")
         .replace(Regex("\\s+"), " ").trim()
-    if (date == null || time.isBlank()) return null
+    if (date == null) return null
     if (move) {
         val target = tasks.firstOrNull { task ->
             val t = task.title.lowercase(ru)
             clean.isNotBlank() && (t.contains(clean) || clean.contains(t))
         } ?: tasks.firstOrNull { task -> clean.split(" ").any { it.length > 3 && task.title.lowercase(ru).contains(it) } }
         if (target == null) return null
-        return ParsedVoiceCommand(target.title, date!!, time, true, target.title)
+        return ParsedVoiceCommand(target.title, date!!, time.ifBlank { target.time }, true, target.title)
     }
     val title = clean.replaceFirstChar { it.titlecase(ru) }
     if (title.isBlank()) return null
@@ -275,7 +293,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "month-title") { value ->
                                 Text("${value.first} ${value.second}", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            Text(season.name.lowercase().replaceFirstChar { it.titlecase(ru) }, color = season.detail, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            
                         }
                         Row {
                             MonthArrow(Icons.Default.ChevronLeft) { displayedMonth--; selectedDate = YearMonth.of(displayedMonth / 12, displayedMonth % 12 + 1).atDay(1) }
@@ -311,11 +329,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                         }
                     }
                     Spacer(Modifier.height(7.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f).height(1.dp).background(season.edge.copy(alpha = 0.35f)))
-                        Text("  ${season.subtitle}  ", color = Muted, fontSize = 10.sp)
-                        Box(Modifier.weight(1f).height(1.dp).background(season.edge.copy(alpha = 0.35f)))
-                    }
+
                 }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -347,7 +361,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                                 val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
                                 if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
                                 else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
-                            }, onFailure = { voiceMessage = it })
+                            }, onFailure = { voiceMessage = it }, onListening = { voiceMessage = "Слушаю… говори команду." })
                     } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }, containerColor = Orange, contentColor = Night) {
                     Icon(Icons.Default.Mic, contentDescription = "Голосовая команда")
@@ -425,11 +439,7 @@ private fun SeasonAtmosphere(season: SeasonStyle) {
         .background(Brush.horizontalGradient(listOf(season.edge.copy(alpha = 0.42f), season.glow.copy(alpha = 0.18f), PanelAlt.copy(alpha = 0.72f))))
         .border(1.dp, season.edge.copy(alpha = 0.42f), RoundedCornerShape(16.dp)).padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("СЕЗОН NORTH", color = season.detail, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-            Text(season.subtitle, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             motifs.forEachIndexed { index, symbol ->
                 Text(symbol, color = season.detail.copy(alpha = if (index % 2 == 0) 0.95f else 0.58f), fontSize = if (index == 0) 24.sp else 16.sp)
             }
@@ -444,8 +454,6 @@ private fun SeasonMark(season: SeasonStyle) {
             .border(1.dp, season.edge.copy(alpha = 0.7f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
             Text(when (season.name) { "ЗИМА" -> "❄"; "ВЕСНА" -> "✿"; "ЛЕТО" -> "☼"; else -> "🍂" }, color = season.detail, fontSize = 20.sp)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(season.name, color = season.detail, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
     }
 }
 
