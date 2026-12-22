@@ -337,7 +337,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                                 val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
                                 if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
                                 else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
-                            }, onError = { voiceMessage = it })
+                            }, onFailure = { voiceMessage = it })
                     } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }, containerColor = Orange, contentColor = Night) {
                     Icon(Icons.Default.Mic, contentDescription = "Голосовая команда")
