@@ -472,7 +472,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 }
                 Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 155.dp))
             }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 78.dp).padding(top = 12.dp),
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 102.dp).padding(top = 12.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 FloatingActionButton(onClick = { showAddDialog = true }, containerColor = PanelAlt, contentColor = MainText) {
                     Icon(Icons.Default.Add, contentDescription = "Добавить задачу")
