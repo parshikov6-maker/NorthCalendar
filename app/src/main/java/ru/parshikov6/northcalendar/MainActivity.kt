@@ -225,13 +225,15 @@ class MainActivity : ComponentActivity() {
 
 private data class ParsedVoiceCommand(
     val title: String, val date: LocalDate, val time: String,
-    val isMove: Boolean, val targetTitle: String?, val isInbox: Boolean = false
+    val isMove: Boolean, val targetTitle: String?, val isInbox: Boolean = false,
+    val isComplete: Boolean = false
 )
 
 private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: LocalDate): ParsedVoiceCommand? {
     val text = raw.lowercase(ru).replace(",", " ").replace(Regex("\\s+"), " ").trim()
     val move = Regex("^(перенеси|перенести|сдвинь|передвинь)\\s+").containsMatchIn(text)
-    val inbox = !move && (text.startsWith("запиши ") || text.startsWith("добавь ") ||
+    val complete = Regex("^(заверши|завершить|выполни|отметь|закрой)\\s+").containsMatchIn(text)
+    val inbox = !move && !complete && (text.startsWith("запиши ") || text.startsWith("добавь ") ||
         text.startsWith("сохрани ") || "во входящие" in text || "во входящие задачи" in text)
     val timeMatch = Regex("(?:в\\s*)?(\\d{1,2})[:.](\\d{2})").find(text)
     val time = timeMatch?.let {
@@ -259,17 +261,19 @@ private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: Loca
     }
     val clean = text.replace(Regex("(в\\s*)?\\d{1,2}[:.]\\d{2}"), " ")
         .replace(Regex("\\b(сегодня|завтра|послезавтра|понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|воскресенье)\\b"), " ")
-        .replace(Regex("\\b(на|в|к|по|пожалуйста|мне|напомни|создай|добавь|запиши|сохрани|запланируй|перенеси|перенести|сдвинь|передвинь|задачу|задача|во|входящие)\\b"), " ")
+        .replace(Regex("\\b(на|в|к|по|пожалуйста|мне|напомни|создай|добавь|запиши|сохрани|запланируй|перенеси|перенести|сдвинь|передвинь|заверши|завершить|выполни|отметь|закрой|задачу|задача|во|входящие)\\b"), " ")
         .replace(Regex("\\s+"), " ").trim()
     if (move && date == null) return null
-    if (move) {
+    if (move || complete) {
         val candidates = tasks.filter { task ->
             val taskTitle = task.title.lowercase(ru)
-            clean.isNotBlank() && (taskTitle.contains(clean) || clean.contains(taskTitle))
+            (if (complete) !task.done else true) &&
+                clean.isNotBlank() && (taskTitle.contains(clean) || clean.contains(taskTitle))
         }
         if (candidates.size != 1) return null
         val target = candidates.single()
-        return ParsedVoiceCommand(target.title, date!!, time.ifBlank { target.time }, true, target.title)
+        return if (complete) ParsedVoiceCommand(target.title, target.date, target.time, false, target.title, isComplete = true)
+        else ParsedVoiceCommand(target.title, date!!, time.ifBlank { target.time }, true, target.title)
     }
     val title = clean.replaceFirstChar { it.titlecase(ru) }
     if (title.isBlank()) return null
@@ -495,18 +499,22 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     if (showVoiceConfirm && pendingVoice != null) {
         val command = pendingVoice!!
         AlertDialog(onDismissRequest = { showVoiceConfirm = false; pendingVoice = null }, containerColor = Panel,
-            title = { Text(if (command.isMove) "Перенести задачу?" else "Создать задачу?", color = MainText) },
+            title = { Text(when { command.isMove -> "Перенести задачу?"; command.isComplete -> "Завершить задачу?"; else -> "Создать задачу?" }, color = MainText) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(command.title, color = MainText, fontWeight = FontWeight.SemiBold)
-                Text(if (command.isInbox) "Во входящие · без даты" else "${command.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ru))} · ${command.time.ifBlank { "без времени" }}", color = season.detail)
-                Text(if (command.isMove) "Существующая задача будет перенесена, напоминание автоматически обновится." else if (command.isInbox) "Сохраню задачу во входящие. Дату можно назначить позже." else "Задача сохранится на телефоне. Напоминание будет локальным.", color = Muted, fontSize = 12.sp)
+                if (!command.isComplete) Text(if (command.isInbox) "Во входящие · без даты" else "${command.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ru))} · ${command.time.ifBlank { "без времени" }}", color = season.detail)
+                Text(when { command.isComplete -> "Задача будет отмечена выполненной."; command.isMove -> "Существующая задача будет перенесена, напоминание автоматически обновится."; command.isInbox -> "Сохраню задачу во входящие. Дату можно назначить позже."; else -> "Задача сохранится на телефоне. Напоминание будет локальным." }, color = Muted, fontSize = 12.sp)
             } },
             confirmButton = { TextButton(onClick = {
-                if (command.isMove) {
-                    val target = tasks.firstOrNull { it.title == command.targetTitle }
-                    if (target != null) updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
+                if (command.isMove || command.isComplete) {
+                    val target = tasks.firstOrNull { it.title == command.targetTitle && (!command.isComplete || !it.done) }
+                    if (target != null) updateTasks(tasks.map {
+                        if (it.id == target.id) {
+                            if (command.isComplete) it.copy(done = true) else it.copy(date = command.date, time = command.time)
+                        } else it
+                    })
                 } else updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time, inInbox = command.isInbox))
-                if (!command.isInbox) {
+                if (!command.isInbox && !command.isComplete) {
                     selectedDate = command.date
                     displayedMonth = command.date.year * 12 + command.date.monthValue - 1
                 }
