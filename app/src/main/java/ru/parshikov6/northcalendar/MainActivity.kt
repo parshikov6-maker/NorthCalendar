@@ -117,9 +117,9 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme { NorthCalendarScreen(this) } }
     }
 
-    fun startOfflineSpeech(onText: (String) -> Unit, onError: (String) -> Unit) {
+    fun startOfflineSpeech(onText: (String) -> Unit, onFailure: (String) -> Unit) {
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            onError("На телефоне нет доступного локального распознавания речи. Интернет-распознавание не используется.")
+            onFailure("На телефоне нет доступного локального распознавания речи. Интернет-распознавание не используется.")
             return
         }
         runCatching {
@@ -131,10 +131,10 @@ class MainActivity : ComponentActivity() {
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) { onError("Не удалось распознать речь. Попробуй ещё раз.") }
+                    override fun onError(error: Int) { onFailure("Не удалось распознать речь. Попробуй ещё раз.") }
                     override fun onResults(results: Bundle?) {
                         val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        if (phrase.isNullOrBlank()) onError("Не удалось разобрать фразу.") else onText(phrase)
+                        if (phrase.isNullOrBlank()) onFailure("Не удалось разобрать фразу.") else onText(phrase)
                     }
                     override fun onPartialResults(partialResults: Bundle?) {}
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
                 }
                 speech.startListening(intent)
             }
-        }.onFailure { onError("Не удалось запустить локальное распознавание.") }
+        }.onFailure { onFailure("Не удалось запустить локальное распознавание.") }
     }
 
     override fun onDestroy() {
@@ -233,7 +233,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Скажи, например: «Перенеси тренировку на завтра на 20:00»."
                 else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
             },
-            onError = { voiceMessage = it }
+            onFailure = { voiceMessage = it }
         ) else voiceMessage = "Для голосового ввода нужно разрешение на микрофон."
     }
 
