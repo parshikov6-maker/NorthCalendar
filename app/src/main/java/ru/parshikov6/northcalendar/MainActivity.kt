@@ -489,7 +489,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     if (dayTasks.isEmpty()) Text("На этот день задач пока нет.", color = Muted, fontSize = 13.sp)
                     else dayTasks.forEach { task ->
                         TaskRow(task = task, accent = season.detail,
-                            onToggle = { updateTasks(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }) },
+                            onToggle = { updateTasks(toggleCalendarTask(tasks, task.id)) },
                             onMove = { movingCalendarTask = task })
                     }
                 }
@@ -600,10 +600,11 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 if (command.isMove || command.isComplete) {
                     val target = tasks.firstOrNull { it.title == command.targetTitle && (!command.isComplete || !it.done) }
                     if (target != null) updateTasks(tasks.map {
-                        if (it.id == target.id) {
-                            if (command.isComplete) it.copy(done = true) else it.copy(date = command.date, time = command.time)
-                        } else it
-                    })
+                        if (command.isComplete) {
+                        updateTasks(toggleCalendarTask(tasks, target.id))
+                    } else {
+                        updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
+                    }
                 } else updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time, inInbox = command.isInbox))
                 if (!command.isInbox && !command.isComplete) {
                     selectedDate = command.date
