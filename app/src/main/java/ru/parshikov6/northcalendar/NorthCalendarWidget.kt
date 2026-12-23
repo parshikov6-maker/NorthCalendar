@@ -69,7 +69,7 @@ internal object CalendarWidgetRenderer {
                         add("${if (item.done) "✓" else "○"} $time${item.title}")
                     }
                 }
-                lines = rows.joinToString("\\n").ifBlank { "На сегодня задач нет. День свободен!" }
+                lines = rows.joinToString("\n").ifBlank { "На сегодня задач нет. День свободен!" }
             }
             CalendarWidgetKind.MONTH -> {
                 val month = YearMonth.from(today)
