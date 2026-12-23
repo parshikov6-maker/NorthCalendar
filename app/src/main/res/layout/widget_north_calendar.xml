@@ -31,6 +31,14 @@
         android:text="Дел: 0"
         android:textColor="#FFB7CBD7"
         android:textSize="11sp" />
+    <LinearLayout
+        android:id="@+id/widget_task_rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone" />
     <TextView
         android:id="@+id/widget_tasks"
         android:layout_width="match_parent"
