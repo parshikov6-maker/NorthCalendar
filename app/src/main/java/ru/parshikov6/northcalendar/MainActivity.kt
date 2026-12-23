@@ -100,13 +100,16 @@ internal fun toggleCalendarTask(tasks: List<CalendarTask>, taskId: Long): List<C
     val target = tasks.firstOrNull { it.id == taskId } ?: return tasks
     if (target.done) return tasks.map { if (it.id == taskId) it.copy(done = false) else it }
     val completed = tasks.map { if (it.id == taskId) it.copy(done = true) else it }
-    val nextDate = when (target.recurrence) {
-        "DAILY" -> target.date.plusDays(1)
-        "WEEKLY" -> target.date.plusWeeks(1)
-        "MONTHLY" -> target.date.plusMonths(1)
-        "YEARLY" -> target.date.plusYears(1)
+    fun advance(date: LocalDate): LocalDate? = when (target.recurrence) {
+        "DAILY" -> date.plusDays(1)
+        "WEEKLY" -> date.plusWeeks(1)
+        "MONTHLY" -> date.plusMonths(1)
+        "YEARLY" -> date.plusYears(1)
         else -> null
-    } ?: return completed
+    }
+    var nextDate = advance(target.date) ?: return completed
+    val today = LocalDate.now()
+    while (!nextDate.isAfter(today)) nextDate = advance(nextDate) ?: return completed
     val alreadyExists = tasks.any {
         it.id != target.id && !it.done && it.title == target.title &&
             it.date == nextDate && it.projectId == target.projectId &&
