@@ -63,6 +63,8 @@ internal fun PlannerHomeScreen(
     var taskDateDraft by remember { mutableStateOf(today.toString()) }
     var taskDescriptionDraft by remember { mutableStateOf("") }
     var taskPriorityDraft by remember { mutableIntStateOf(0) }
+    var taskRecurrenceDraft by remember { mutableStateOf("NONE") }
+    var recurrenceMenuExpanded by remember { mutableStateOf(false) }
     var movingTask by remember { mutableStateOf<CalendarTask?>(null) }
 
     fun editTask(task: CalendarTask) {
@@ -72,6 +74,7 @@ internal fun PlannerHomeScreen(
         taskDateDraft = task.date.toString()
         taskDescriptionDraft = task.description
         taskPriorityDraft = task.priority
+        taskRecurrenceDraft = task.recurrence
         taskProjectId = task.projectId
         taskParentId = task.parentTaskId
         showTaskDialog = true
@@ -129,7 +132,7 @@ internal fun PlannerHomeScreen(
                                 onTasksChange(tasks.map { if (it.id == task.id) it.copy(date = today, inInbox = false) else it })
                             }) { Text("На сегодня", color = PlannerOrange) }
                         }, onToggle = {
-                            onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                            onTasksChange(toggleCalendarTask(tasks, task.id))
                         })
                     }
                     tasks.filter { it.inInbox && it.done }.forEach { task ->
@@ -190,7 +193,7 @@ internal fun PlannerHomeScreen(
                                     projectTasks.filter { it.parentTaskId == task.id }.forEach { child ->
                                         Row(Modifier.padding(start = 18.dp)) {
                                             PlannerTaskCard(child, subtitle = "Подзадача", onEdit = { editTask(child) }, onMove = { movingTask = child }, onToggle = {
-                                                onTasksChange(tasks.map { if (it.id == child.id) it.copy(done = !it.done) else it })
+                                                onTasksChange(toggleCalendarTask(tasks, child.id))
                                             })
                                         }
                                     }
@@ -331,6 +334,27 @@ internal fun PlannerHomeScreen(
                     TextButton(onClick = { taskPriorityDraft = (taskPriorityDraft + 1) % 3 }) {
                         Text("Приоритет: " + listOf("Обычный", "Важный", "Срочный")[taskPriorityDraft] + " · изменить", color = PlannerOrange)
                     }
+                    Box {
+                        OutlinedButton(onClick = { recurrenceMenuExpanded = true }) {
+                            Text("Повтор: " + when (taskRecurrenceDraft) {
+                                "DAILY" -> "Ежедневно"; "WEEKLY" -> "Еженедельно"
+                                "MONTHLY" -> "Ежемесячно"; "YEARLY" -> "Ежегодно"
+                                else -> "Не повторять"
+                            }, color = PlannerOrange)
+                        }
+                        DropdownMenu(expanded = recurrenceMenuExpanded, onDismissRequest = { recurrenceMenuExpanded = false }) {
+                            listOf(
+                                "NONE" to "Не повторять", "DAILY" to "Ежедневно",
+                                "WEEKLY" to "Еженедельно", "MONTHLY" to "Ежемесячно",
+                                "YEARLY" to "Ежегодно"
+                            ).forEach { (key, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    taskRecurrenceDraft = key
+                                    recurrenceMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -349,7 +373,8 @@ internal fun PlannerHomeScreen(
                                 if (task.id == editedId) task.copy(
                                     title = title, date = date, time = time,
                                     description = taskDescriptionDraft.trim(),
-                                    priority = taskPriorityDraft
+                                    priority = taskPriorityDraft,
+                                    recurrence = taskRecurrenceDraft
                                 ) else task
                             } else tasks + CalendarTask(
                                 id = System.currentTimeMillis(),
@@ -359,7 +384,8 @@ internal fun PlannerHomeScreen(
                                 description = taskDescriptionDraft.trim(),
                                 projectId = taskProjectId,
                                 parentTaskId = taskParentId,
-                                priority = taskPriorityDraft
+                                priority = taskPriorityDraft,
+                                recurrence = taskRecurrenceDraft
                             )
                         )
                         taskDraft = ""
@@ -367,6 +393,7 @@ internal fun PlannerHomeScreen(
                         taskDateDraft = today.toString()
                         taskDescriptionDraft = ""
                         taskPriorityDraft = 0
+                        taskRecurrenceDraft = "NONE"
                         editingTaskId = null
                         showTaskDialog = false
                     }
