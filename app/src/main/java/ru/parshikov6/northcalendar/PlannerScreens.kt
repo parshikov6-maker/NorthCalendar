@@ -137,7 +137,7 @@ internal fun PlannerHomeScreen(
                     }
                     tasks.filter { it.inInbox && it.done }.forEach { task ->
                         PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
-                            onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                            onTasksChange(toggleCalendarTask(tasks, task.id))
                         })
                     }
                 }
@@ -188,7 +188,7 @@ internal fun PlannerHomeScreen(
                                             showTaskDialog = true
                                         }) { Text("+ Подзадача", color = PlannerOrange, fontSize = 11.sp) }
                                     }, onToggle = {
-                                        onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                                        onTasksChange(toggleCalendarTask(tasks, task.id))
                                     })
                                     projectTasks.filter { it.parentTaskId == task.id }.forEach { child ->
                                         Row(Modifier.padding(start = 18.dp)) {
@@ -223,7 +223,7 @@ internal fun PlannerHomeScreen(
                         Text("Просрочено · ${overdue.size}", color = Color(0xFFFF9A72), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         overdue.forEach { task ->
                             PlannerTaskCard(task, subtitle = task.date.format(DateTimeFormatter.ofPattern("d MMM", plannerRu)), onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
-                                onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                                onTasksChange(toggleCalendarTask(tasks, task.id))
                             })
                         }
                     }
@@ -240,7 +240,7 @@ internal fun PlannerHomeScreen(
                     if (todayTasks.isEmpty()) EmptyPlannerState("День свободен", "Добавь задачу или запиши идею во входящие.")
                     todayTasks.forEach { task ->
                         PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
-                            onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                            onTasksChange(toggleCalendarTask(tasks, task.id))
                         })
                     }
                     val upcoming = tasks.filter { !it.inInbox && !it.done && it.date.isAfter(today) }
@@ -255,7 +255,7 @@ internal fun PlannerHomeScreen(
                                     color = PlannerOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 dayTasks.sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time }).forEach { task ->
                                     PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
-                                        onTasksChange(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it })
+                                        onTasksChange(toggleCalendarTask(tasks, task.id))
                                     })
                                 }
                             }
