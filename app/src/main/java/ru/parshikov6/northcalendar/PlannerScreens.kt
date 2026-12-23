@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -263,7 +262,7 @@ internal fun PlannerHomeScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, plannerRu).replaceFirstChar { it.titlecase(plannerRu) }.take(2),
+                                Text(date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, plannerRu).replaceFirstChar { it.titlecase(plannerRu) }.take(2),
                                     color = if (selected) PlannerOrange else PlannerMuted, fontSize = 10.sp)
                                 Text(date.dayOfMonth.toString(), color = PlannerText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 Box(Modifier.size(5.dp).clip(CircleShape).background(if (count > 0) PlannerOrange else Color.Transparent))
