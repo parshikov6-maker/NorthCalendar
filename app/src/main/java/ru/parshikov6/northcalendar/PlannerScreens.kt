@@ -247,8 +247,23 @@ internal fun PlannerHomeScreen(
                         })
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("План на неделю", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    val weekStart = today.with(DayOfWeek.MONDAY)
+                    val weekStart = weekSelectedDate.with(DayOfWeek.MONDAY)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("План на неделю", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = { weekSelectedDate = weekSelectedDate.minusWeeks(1) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text("‹", color = PlannerOrange, fontSize = 23.sp)
+                        }
+                        TextButton(onClick = { weekSelectedDate = today },
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+                            Text("Сегодня", color = PlannerMuted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { weekSelectedDate = weekSelectedDate.plusWeeks(1) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text("›", color = PlannerOrange, fontSize = 23.sp)
+                        }
+                    }
                     val weekDates = (0..6).map { weekStart.plusDays(it.toLong()) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         weekDates.forEach { date ->
