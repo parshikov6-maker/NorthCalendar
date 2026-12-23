@@ -69,6 +69,11 @@ internal fun PlannerHomeScreen(
     var recurrenceMenuExpanded by remember { mutableStateOf(false) }
     var movingTask by remember { mutableStateOf<CalendarTask?>(null) }
     var weekSelectedDate by remember { mutableStateOf(today) }
+    var bulkSelectMode by remember { mutableStateOf(false) }
+    var selectedBulkTaskIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var bulkMovingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBulkMovePicker by remember { mutableStateOf(false) }
+    var confirmMoveAll by remember { mutableStateOf(false) }
 
     fun editTask(task: CalendarTask) {
         editingTaskId = task.id
@@ -251,6 +256,11 @@ internal fun PlannerHomeScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("План на неделю", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f))
+                        TextButton(onClick = { confirmMoveAll = true },
+                            enabled = tasks.any { !it.done && !it.inInbox },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                            Text("Все задачи → день", color = PlannerOrange, fontSize = 10.sp)
+                        }
                         TextButton(onClick = { weekSelectedDate = weekSelectedDate.minusWeeks(1) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                             Text("‹", color = PlannerOrange, fontSize = 23.sp)
@@ -296,6 +306,10 @@ internal fun PlannerHomeScreen(
                                     color = PlannerMuted, fontSize = 11.sp)
                             }
                             TextButton(onClick = {
+                                bulkSelectMode = !bulkSelectMode
+                                selectedBulkTaskIds = emptySet()
+                            }) { Text(if (bulkSelectMode) "Отмена" else "Выбрать", color = PlannerOrange, fontSize = 11.sp) }
+                            TextButton(onClick = {
                                 taskProjectId = null
                                 taskParentId = null
                                 taskDraft = ""
@@ -308,9 +322,43 @@ internal fun PlannerHomeScreen(
                             Text("На этот день задач нет.", color = PlannerMuted, fontSize = 12.sp)
                         } else {
                             selectedDayTasks.forEach { task ->
-                                PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
-                                    onTasksChange(toggleCalendarTask(tasks, task.id))
-                                })
+                                if (bulkSelectMode) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = task.id in selectedBulkTaskIds,
+                                            onCheckedChange = { checked ->
+                                                selectedBulkTaskIds = if (checked) selectedBulkTaskIds + task.id else selectedBulkTaskIds - task.id
+                                            },
+                                            colors = CheckboxDefaults.colors(checkedColor = PlannerOrange, uncheckedColor = PlannerMuted)
+                                        )
+                                        Box(Modifier.weight(1f)) {
+                                            PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
+                                                onTasksChange(toggleCalendarTask(tasks, task.id))
+                                            })
+                                        }
+                                    }
+                                } else {
+                                    PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
+                                        onTasksChange(toggleCalendarTask(tasks, task.id))
+                                    })
+                                }
+                            }
+                            if (bulkSelectMode) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        selectedBulkTaskIds = if (selectedBulkTaskIds.size == selectedDayTasks.size) emptySet()
+                                            else selectedDayTasks.map { it.id }.toSet()
+                                    }) { Text("Выбрать все", color = PlannerMuted, fontSize = 11.sp) }
+                                    Text("${selectedBulkTaskIds.size} выбрано", color = PlannerMuted, fontSize = 11.sp,
+                                        modifier = Modifier.weight(1f))
+                                    TextButton(
+                                        enabled = selectedBulkTaskIds.isNotEmpty(),
+                                        onClick = {
+                                            bulkMovingIds = selectedBulkTaskIds
+                                            showBulkMovePicker = true
+                                        }
+                                    ) { Text("Перенести", color = PlannerOrange) }
+                                }
                             }
                         }
                     }
@@ -319,6 +367,50 @@ internal fun PlannerHomeScreen(
             Spacer(Modifier.height(12.dp))
         }
         PlannerBottomNavigation(section, onSectionChange, tasks)
+    }
+
+    if (confirmMoveAll) {
+        AlertDialog(
+            onDismissRequest = { confirmMoveAll = false },
+            containerColor = PlannerPanel,
+            title = { Text("Перенести все невыполненные?", color = PlannerText) },
+            text = { Text("Все задачи с датой, кроме входящих и уже выполненных, будут перенесены на выбранный день.", color = PlannerMuted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    bulkMovingIds = tasks.filter { !it.done && !it.inInbox }.map { it.id }.toSet()
+                    confirmMoveAll = false
+                    showBulkMovePicker = bulkMovingIds.isNotEmpty()
+                }) { Text("Продолжить", color = PlannerOrange) }
+            },
+            dismissButton = { TextButton(onClick = { confirmMoveAll = false }) { Text("Отмена", color = PlannerMuted) } }
+        )
+    }
+
+    if ( (section == "TODAY" || section == "HOME") && tasks.any { !it.done && !it.inInbox }) {
+        // Reserved for a future compact bulk-planning shortcut.
+    }
+
+    if (showBulkMovePicker) {
+        val bulkDateState = rememberDatePickerState(
+            initialSelectedDateMillis = weekSelectedDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showBulkMovePicker = false; bulkMovingIds = emptySet() },
+            confirmButton = {
+                TextButton(onClick = {
+                    bulkDateState.selectedDateMillis?.let { millis ->
+                        val newDate = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        onTasksChange(tasks.map { if (it.id in bulkMovingIds) it.copy(date = newDate, inInbox = false) else it })
+                        weekSelectedDate = newDate
+                    }
+                    showBulkMovePicker = false
+                    bulkMovingIds = emptySet()
+                    selectedBulkTaskIds = emptySet()
+                    bulkSelectMode = false
+                }) { Text("Перенести", color = PlannerOrange) }
+            },
+            dismissButton = { TextButton(onClick = { showBulkMovePicker = false; bulkMovingIds = emptySet() }) { Text("Отмена", color = PlannerMuted) } }
+        ) { DatePicker(state = bulkDateState) }
     }
 
     if (movingTask != null) {
