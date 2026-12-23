@@ -12,10 +12,11 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal enum class CalendarWidgetKind { MONTH, WEEK, UPCOMING, LIST }
+internal enum class CalendarWidgetKind { TODAY, MONTH, WEEK, UPCOMING, LIST }
 
 internal object CalendarWidgetRenderer {
     fun refreshAll(context: Context) {
+        updateProvider(context, TodayCalendarWidget::class.java, CalendarWidgetKind.TODAY)
         updateProvider(context, MonthCalendarWidget::class.java, CalendarWidgetKind.MONTH)
         updateProvider(context, WeekCalendarWidget::class.java, CalendarWidgetKind.WEEK)
         updateProvider(context, UpcomingCalendarWidget::class.java, CalendarWidgetKind.UPCOMING)
@@ -42,6 +43,7 @@ internal object CalendarWidgetRenderer {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
+                if (item.optBoolean("inInbox", false)) continue
                 add(Item(date, item.optString("time"), item.optString("title"), item.optBoolean("done")))
             }
         }
@@ -51,6 +53,24 @@ internal object CalendarWidgetRenderer {
         val subtitle: String
         val lines: String
         when (kind) {
+            CalendarWidgetKind.TODAY -> {
+                val dayTasks = all.filter { it.date == today && !it.title.isBlank() }
+                    .sortedWith(compareBy<Item> { it.time.isBlank() }.thenBy { it.time })
+                val overdue = all.filter { !it.done && it.date.isBefore(today) }
+                    .sortedWith(compareBy<Item> { it.date }.thenBy { it.time })
+                val completed = dayTasks.count { it.done }
+                val active = dayTasks.count { !it.done }
+                title = "Мой день"
+                subtitle = "$active дел · $completed выполнено" + if (overdue.isNotEmpty()) " · ${overdue.size} просрочено" else ""
+                val rows = buildList {
+                    overdue.take(2).forEach { add("! Просрочено · ${it.title}") }
+                    dayTasks.take(6).forEach { item ->
+                        val time = item.time.takeIf { it.isNotBlank() }?.let { "$it  " } ?: ""
+                        add("${if (item.done) "✓" else "○"} $time${item.title}")
+                    }
+                }
+                lines = rows.joinToString("\\n").ifBlank { "На сегодня задач нет. День свободен!" }
+            }
             CalendarWidgetKind.MONTH -> {
                 val month = YearMonth.from(today)
                 title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru")))
@@ -122,6 +142,10 @@ class NorthCalendarWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
         CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.UPCOMING)
     companion object { fun refresh(context: Context) = CalendarWidgetRenderer.refreshAll(context) }
+}
+class TodayCalendarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        CalendarWidgetRenderer.onUpdate(context, manager, ids, CalendarWidgetKind.TODAY)
 }
 class MonthCalendarWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
