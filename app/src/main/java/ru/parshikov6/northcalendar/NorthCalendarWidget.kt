@@ -38,13 +38,13 @@ internal object CalendarWidgetRenderer {
         val prefs = context.getSharedPreferences("north_calendar_local", Context.MODE_PRIVATE)
         val array = runCatching { JSONArray(prefs.getString("tasks", "[]")) }.getOrNull() ?: JSONArray()
         val today = LocalDate.now()
-        data class Item(val date: LocalDate, val time: String, val title: String, val done: Boolean)
+        data class Item(val id: Long, val date: LocalDate, val time: String, val title: String, val done: Boolean, val recurrence: String, val projectId: Long?, val parentTaskId: Long?)
         val all = buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
                 if (item.optBoolean("inInbox", false)) continue
-                add(Item(date, item.optString("time"), item.optString("title"), item.optBoolean("done")))
+                add(Item(item.optLong("id", i.toLong()), date, item.optString("time"), item.optString("title"), item.optBoolean("done"), item.optString("recurrence", "NONE"), item.optLong("projectId", -1L).takeIf { it >= 0L }, item.optLong("parentTaskId", -1L).takeIf { it >= 0L }))
             }
         }
         val upcoming = all.filter { !it.done && !it.date.isBefore(today) }
@@ -62,14 +62,37 @@ internal object CalendarWidgetRenderer {
                 val active = dayTasks.count { !it.done }
                 title = "Мой день"
                 subtitle = "$active дел · $completed выполнено" + if (overdue.isNotEmpty()) " · ${overdue.size} просрочено" else ""
-                val rows = buildList {
-                    overdue.take(2).forEach { add("! Просрочено · ${it.title}") }
-                    dayTasks.take(6).forEach { item ->
+                lines = ""
+                views.setViewVisibility(R.id.widget_tasks, android.view.View.GONE)
+                views.setViewVisibility(R.id.widget_task_rows, android.view.View.VISIBLE)
+                views.removeAllViews(R.id.widget_task_rows)
+                val visible = overdue.take(2).map { it to true } + dayTasks.take(6).map { it to false }
+                if (visible.isEmpty()) {
+                    val empty = RemoteViews(context.packageName, R.layout.widget_task_row)
+                    empty.setTextViewText(R.id.widget_task_row, "На сегодня задач нет. День свободен!")
+                    views.addView(R.id.widget_task_rows, empty)
+                } else {
+                    visible.forEach { (item, isOverdue) ->
+                        val row = RemoteViews(context.packageName, R.layout.widget_task_row)
                         val time = item.time.takeIf { it.isNotBlank() }?.let { "$it  " } ?: ""
-                        add("${if (item.done) "✓" else "○"} $time${item.title}")
+                        val prefix = if (isOverdue) "! " else if (item.done) "✓ " else "○ "
+                        val label = (if (isOverdue) "Просрочено · " else "") + time + item.title
+                        row.setTextViewText(R.id.widget_task_row, prefix + label)
+                        row.setTextColor(R.id.widget_task_row, if (item.done) android.graphics.Color.rgb(145, 150, 158) else android.graphics.Color.WHITE)
+                        if (!item.done) {
+                            val action = Intent(context, TaskWidgetActionReceiver::class.java).apply {
+                                this.action = "ru.parshikov6.northcalendar.WIDGET_COMPLETE"
+                                data = android.net.Uri.parse("northcalendar://widget/task/" + item.id)
+                                putExtra("task_id", item.id)
+                            }
+                            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                                if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0
+                            val pending = android.app.PendingIntent.getBroadcast(context, item.id.hashCode(), action, flags)
+                            row.setOnClickPendingIntent(R.id.widget_task_row, pending)
+                        }
+                        views.addView(R.id.widget_task_rows, row)
                     }
                 }
-                lines = rows.joinToString("\n").ifBlank { "На сегодня задач нет. День свободен!" }
             }
             CalendarWidgetKind.MONTH -> {
                 val month = YearMonth.from(today)
@@ -130,6 +153,10 @@ internal object CalendarWidgetRenderer {
         views.setTextViewText(R.id.widget_date, title)
         views.setTextViewText(R.id.widget_count, subtitle)
         views.setTextViewText(R.id.widget_tasks, lines)
+        if (kind != CalendarWidgetKind.TODAY) {
+            views.setViewVisibility(R.id.widget_tasks, android.view.View.VISIBLE)
+            views.setViewVisibility(R.id.widget_task_rows, android.view.View.GONE)
+        }
         val open = Intent(context, MainActivity::class.java)
         val click = android.app.PendingIntent.getActivity(context, id, open,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
