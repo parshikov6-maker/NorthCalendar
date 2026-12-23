@@ -599,13 +599,16 @@ private fun NorthCalendarScreen(activity: MainActivity) {
             confirmButton = { TextButton(onClick = {
                 if (command.isMove || command.isComplete) {
                     val target = tasks.firstOrNull { it.title == command.targetTitle && (!command.isComplete || !it.done) }
-                    if (target != null) updateTasks(tasks.map {
+                    if (target != null) {
                         if (command.isComplete) {
-                        updateTasks(toggleCalendarTask(tasks, target.id))
-                    } else {
-                        updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
+                            updateTasks(toggleCalendarTask(tasks, target.id))
+                        } else {
+                            updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
+                        }
                     }
-                } else updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time, inInbox = command.isInbox))
+                } else {
+                    updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time, inInbox = command.isInbox))
+                }
                 if (!command.isInbox && !command.isComplete) {
                     selectedDate = command.date
                     displayedMonth = command.date.year * 12 + command.date.monthValue - 1
