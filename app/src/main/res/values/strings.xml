@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">North Calendar</string>
+    <string name="widget_today_description">Задачи на сегодня и просроченные дела</string>
     <string name="widget_description">Ближайшие задачи и события</string>
     <string name="widget_month_description">Календарь на месяц</string>
     <string name="widget_week_description">План на текущую неделю</string>
