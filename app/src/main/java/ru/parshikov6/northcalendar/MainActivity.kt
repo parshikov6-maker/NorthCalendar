@@ -95,6 +95,28 @@ internal data class CalendarTask(
     val priority: Int = 0, val inInbox: Boolean = false
 )
 
+/** Marks a task complete and creates its next dated occurrence when it is recurring. */
+internal fun toggleCalendarTask(tasks: List<CalendarTask>, taskId: Long): List<CalendarTask> {
+    val target = tasks.firstOrNull { it.id == taskId } ?: return tasks
+    if (target.done) return tasks.map { if (it.id == taskId) it.copy(done = false) else it }
+    val completed = tasks.map { if (it.id == taskId) it.copy(done = true) else it }
+    val nextDate = when (target.recurrence) {
+        "DAILY" -> target.date.plusDays(1)
+        "WEEKLY" -> target.date.plusWeeks(1)
+        "MONTHLY" -> target.date.plusMonths(1)
+        "YEARLY" -> target.date.plusYears(1)
+        else -> null
+    } ?: return completed
+    val alreadyExists = tasks.any {
+        it.id != target.id && !it.done && it.title == target.title &&
+            it.date == nextDate && it.projectId == target.projectId &&
+            it.parentTaskId == target.parentTaskId
+    }
+    if (alreadyExists) return completed
+    val nextId = maxOf(System.currentTimeMillis(), (tasks.maxOfOrNull { it.id } ?: 0L) + 1L)
+    return completed + target.copy(id = nextId, date = nextDate, done = false)
+}
+
 private class LocalTaskStore(context: android.content.Context) {
     private val prefs = context.getSharedPreferences("north_calendar_local", android.content.Context.MODE_PRIVATE)
     fun load(): List<CalendarTask> {
