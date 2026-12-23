@@ -23,6 +23,11 @@
         </activity>
 
         <receiver
+            android:name=".TaskWidgetActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".TaskReminderReceiver"
             android:enabled="true"
             android:exported="false" />
