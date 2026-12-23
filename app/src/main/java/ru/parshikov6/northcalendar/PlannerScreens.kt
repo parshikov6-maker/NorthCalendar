@@ -66,6 +66,7 @@ internal fun PlannerHomeScreen(
     var taskRecurrenceDraft by remember { mutableStateOf("NONE") }
     var recurrenceMenuExpanded by remember { mutableStateOf(false) }
     var movingTask by remember { mutableStateOf<CalendarTask?>(null) }
+    var weekSelectedDate by remember { mutableStateOf(today) }
 
     fun editTask(task: CalendarTask) {
         editingTaskId = task.id
@@ -243,21 +244,56 @@ internal fun PlannerHomeScreen(
                             onTasksChange(toggleCalendarTask(tasks, task.id))
                         })
                     }
-                    val upcoming = tasks.filter { !it.inInbox && !it.done && it.date.isAfter(today) }
-                        .groupBy { it.date }.toSortedMap()
-                    if (upcoming.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("Дальше по плану", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        upcoming.forEach { (date, dayTasks) ->
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PlannerPanel).padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", plannerRu)).replaceFirstChar { it.titlecase(plannerRu) },
-                                    color = PlannerOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                dayTasks.sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time }).forEach { task ->
-                                    PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
-                                        onTasksChange(toggleCalendarTask(tasks, task.id))
-                                    })
-                                }
+                    Spacer(Modifier.height(4.dp))
+                    Text("План на неделю", color = PlannerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    val weekStart = today.with(DayOfWeek.MONDAY)
+                    val weekDates = (0..6).map { weekStart.plusDays(it.toLong()) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        weekDates.forEach { date ->
+                            val count = tasks.count { !it.inInbox && it.date == date && !it.done }
+                            val selected = weekSelectedDate == date
+                            Column(
+                                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) PlannerOrange.copy(alpha = 0.18f) else PlannerPanel)
+                                    .border(1.dp, if (selected) PlannerOrange else PlannerCard, RoundedCornerShape(12.dp))
+                                    .clickable { weekSelectedDate = date }.padding(vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, plannerRu).replaceFirstChar { it.titlecase(plannerRu) }.take(2),
+                                    color = if (selected) PlannerOrange else PlannerMuted, fontSize = 10.sp)
+                                Text(date.dayOfMonth.toString(), color = PlannerText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Box(Modifier.size(5.dp).clip(CircleShape).background(if (count > 0) PlannerOrange else Color.Transparent))
+                            }
+                        }
+                    }
+                    val selectedDayTasks = tasks.filter { !it.inInbox && it.date == weekSelectedDate }
+                        .sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time })
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PlannerPanel).padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(weekSelectedDate.format(DateTimeFormatter.ofPattern("EEEE", plannerRu)).replaceFirstChar { it.titlecase(plannerRu) },
+                                    color = PlannerOrange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(weekSelectedDate.format(DateTimeFormatter.ofPattern("d MMMM", plannerRu)),
+                                    color = PlannerMuted, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = {
+                                taskProjectId = null
+                                taskParentId = null
+                                taskDraft = ""
+                                taskTimeDraft = ""
+                                taskDateDraft = weekSelectedDate.toString()
+                                showTaskDialog = true
+                            }) { Text("+ Задача", color = PlannerOrange) }
+                        }
+                        if (selectedDayTasks.isEmpty()) {
+                            Text("На этот день задач нет.", color = PlannerMuted, fontSize = 12.sp)
+                        } else {
+                            selectedDayTasks.forEach { task ->
+                                PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
+                                    onTasksChange(toggleCalendarTask(tasks, task.id))
+                                })
                             }
                         }
                     }
