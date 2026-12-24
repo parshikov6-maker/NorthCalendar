@@ -76,6 +76,7 @@ internal fun PlannerHomeScreen(
     var taskPriorityDraft by remember { mutableIntStateOf(0) }
     var taskRecurrenceDraft by remember { mutableStateOf("NONE") }
     var taskValidationError by remember { mutableStateOf<String?>(null) }
+    var taskTimeMenuExpanded by remember { mutableStateOf(false) }
     var recurrenceMenuExpanded by remember { mutableStateOf(false) }
     var movingTask by remember { mutableStateOf<CalendarTask?>(null) }
     var weekSelectedDate by remember { mutableStateOf(today) }
@@ -498,15 +499,48 @@ internal fun PlannerHomeScreen(
                         placeholder = { Text("Дата: ГГГГ-ММ-ДД") },
                         colors = plannerFieldColors()
                     )
-                    OutlinedTextField(
-                        value = taskTimeDraft,
-                        onValueChange = { taskTimeDraft = it; taskValidationError = null },
-                        singleLine = true,
-                        label = { Text("Время (необязательно)") },
-                        placeholder = { Text("18:30 или 18.30") },
-                        colors = plannerFieldColors(),
-                        isError = taskValidationError?.contains("время", ignoreCase = true) == true
-                    )
+                    Box {
+                        OutlinedButton(
+                            onClick = { taskTimeMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = PlannerText),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (taskValidationError?.contains("время", ignoreCase = true) == true) Color(0xFFFF9A72) else PlannerMuted),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp)
+                        ) {
+                            Text(
+                                if (taskTimeDraft.isBlank()) "Время · не задано" else "Время · $taskTimeDraft",
+                                modifier = Modifier.weight(1f),
+                                color = if (taskTimeDraft.isBlank()) PlannerMuted else PlannerText
+                            )
+                            Text("▾", color = PlannerOrange)
+                        }
+                        DropdownMenu(
+                            expanded = taskTimeMenuExpanded,
+                            onDismissRequest = { taskTimeMenuExpanded = false },
+                            modifier = Modifier.heightIn(max = 320.dp).background(PlannerPanel)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Без времени", color = PlannerText) },
+                                onClick = {
+                                    taskTimeDraft = ""
+                                    taskValidationError = null
+                                    taskTimeMenuExpanded = false
+                                }
+                            )
+                            (0..47).forEach { slot ->
+                                val option = "%02d:%02d".format(slot / 2, (slot % 2) * 30)
+                                DropdownMenuItem(
+                                    text = { Text(option, color = PlannerText) },
+                                    onClick = {
+                                        taskTimeDraft = option
+                                        taskValidationError = null
+                                        taskTimeMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                     taskValidationError?.let { error ->
                         Text(error, color = Color(0xFFFF9A72), fontSize = 12.sp)
                     }
