@@ -85,6 +85,7 @@ internal fun PlannerHomeScreen(
     var confirmMoveAll by remember { mutableStateOf(false) }
     var weekDayBounds by remember { mutableStateOf<Map<LocalDate, Rect>>(emptyMap()) }
     var draggedTaskId by remember { mutableStateOf<Long?>(null) }
+    var hoveredDropDate by remember { mutableStateOf<LocalDate?>(null) }
 
     fun editTask(task: CalendarTask) {
         editingTaskId = task.id
@@ -292,8 +293,8 @@ internal fun PlannerHomeScreen(
                             val selected = weekSelectedDate == date
                             Column(
                                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) PlannerOrange.copy(alpha = 0.18f) else PlannerPanel)
-                                    .border(1.dp, if (selected) PlannerOrange else PlannerCard, RoundedCornerShape(12.dp))
+                                    .background(when { hoveredDropDate == date -> PlannerOrange.copy(alpha = 0.34f); selected -> PlannerOrange.copy(alpha = 0.18f); else -> PlannerPanel })
+                                    .border(if (hoveredDropDate == date) 2.dp else 1.dp, if (hoveredDropDate == date || selected) PlannerOrange else PlannerCard, RoundedCornerShape(12.dp))
                                     .onGloballyPositioned { coordinates -> weekDayBounds = weekDayBounds + (date to coordinates.boundsInRoot()) }
                                     .clickable { weekSelectedDate = date }.padding(vertical = 9.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -352,7 +353,8 @@ internal fun PlannerHomeScreen(
                                     }
                                 } else {
                                     PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task },
-                                        onDragStart = { draggedTaskId = task.id },
+                                        onDragStart = { draggedTaskId = task.id; hoveredDropDate = null },
+                                        onDragMove = { position -> hoveredDropDate = weekDayBounds.entries.firstOrNull { it.value.contains(position) }?.key },
                                         onDragDrop = { id, position ->
                                             val targetDate = weekDayBounds.entries.firstOrNull { it.value.contains(position) }?.key
                                             if (targetDate != null) {
@@ -360,6 +362,7 @@ internal fun PlannerHomeScreen(
                                                 weekSelectedDate = targetDate
                                             }
                                             draggedTaskId = null
+                                            hoveredDropDate = null
                                         }, onToggle = {
                                         onTasksChange(toggleCalendarTask(tasks, task.id))
                                     })
@@ -637,6 +640,7 @@ private fun PlannerTaskCard(
     onEdit: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
     onDragStart: (() -> Unit)? = null,
+    onDragMove: ((Offset) -> Unit)? = null,
     onDragDrop: ((Long, Offset) -> Unit)? = null,
     onToggle: () -> Unit
 ) {
@@ -650,6 +654,7 @@ private fun PlannerTaskCard(
                 onDrag = { change, _ ->
                     change.consume()
                     lastDragPosition = taskCoordinates?.localToRoot(change.position) ?: Offset.Unspecified
+                    onDragMove?.invoke(lastDragPosition)
                 },
                 onDragEnd = { onDragDrop(task.id, lastDragPosition) },
                 onDragCancel = { onDragDrop(task.id, Offset.Unspecified) }
