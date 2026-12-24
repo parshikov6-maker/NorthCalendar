@@ -8,6 +8,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -75,6 +83,8 @@ internal fun PlannerHomeScreen(
     var bulkMovingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBulkMovePicker by remember { mutableStateOf(false) }
     var confirmMoveAll by remember { mutableStateOf(false) }
+    var weekDayBounds by remember { mutableStateOf<Map<LocalDate, Rect>>(emptyMap()) }
+    var draggedTaskId by remember { mutableStateOf<Long?>(null) }
 
     fun editTask(task: CalendarTask) {
         editingTaskId = task.id
@@ -284,6 +294,7 @@ internal fun PlannerHomeScreen(
                                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) PlannerOrange.copy(alpha = 0.18f) else PlannerPanel)
                                     .border(1.dp, if (selected) PlannerOrange else PlannerCard, RoundedCornerShape(12.dp))
+                                    .onGloballyPositioned { coordinates -> weekDayBounds = weekDayBounds + (date to coordinates.boundsInRoot()) }
                                     .clickable { weekSelectedDate = date }.padding(vertical = 9.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -319,6 +330,7 @@ internal fun PlannerHomeScreen(
                                 showTaskDialog = true
                             }) { Text("+ Задача", color = PlannerOrange) }
                         }
+                        Text("Зажми задачу и перетащи на нужный день недели", color = PlannerMuted, fontSize = 10.sp)
                         if (selectedDayTasks.isEmpty()) {
                             Text("На этот день задач нет.", color = PlannerMuted, fontSize = 12.sp)
                         } else {
@@ -339,7 +351,16 @@ internal fun PlannerHomeScreen(
                                         }
                                     }
                                 } else {
-                                    PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task }, onToggle = {
+                                    PlannerTaskCard(task, onEdit = { editTask(task) }, onMove = { movingTask = task },
+                                        onDragStart = { draggedTaskId = task.id },
+                                        onDragDrop = { id, position ->
+                                            val targetDate = weekDayBounds.entries.firstOrNull { it.value.contains(position) }?.key
+                                            if (targetDate != null) {
+                                                onTasksChange(tasks.map { if (it.id == id) it.copy(date = targetDate, inInbox = false) else it })
+                                                weekSelectedDate = targetDate
+                                            }
+                                            draggedTaskId = null
+                                        }, onToggle = {
                                         onTasksChange(toggleCalendarTask(tasks, task.id))
                                     })
                                 }
@@ -615,9 +636,25 @@ private fun PlannerTaskCard(
     trailing: (@Composable () -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
+    onDragStart: (() -> Unit)? = null,
+    onDragDrop: ((Long, Offset) -> Unit)? = null,
     onToggle: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PlannerCard)
+    var taskCoordinates by remember(task.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    val dragModifier = if (onDragDrop != null && onDragStart != null) Modifier
+        .onGloballyPositioned { taskCoordinates = it }
+        .pointerInput(task.id) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { onDragStart() },
+                onDrag = { change, _ -> change.consume() },
+                onDragEnd = {
+                    val position = taskCoordinates?.localToRoot(Offset(taskCoordinates!!.size.width / 2f, taskCoordinates!!.size.height / 2f))
+                    if (position != null) onDragDrop(task.id, position)
+                },
+                onDragCancel = { onDragDrop(task.id, Offset.Unspecified) }
+            )
+        } else Modifier
+    Row(Modifier.fillMaxWidth().then(dragModifier).clip(RoundedCornerShape(14.dp)).background(PlannerCard)
         .clickable(onClick = onToggle).padding(horizontal = 13.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
