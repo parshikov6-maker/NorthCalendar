@@ -1,8 +1,12 @@
 name: Android APK
 
+concurrency:
+  group: northcalendar-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/planner-foundation ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:

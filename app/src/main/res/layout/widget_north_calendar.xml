@@ -31,6 +31,27 @@
         android:text="Дел: 0"
         android:textColor="#FFB7CBD7"
         android:textSize="11sp" />
+    <LinearLayout
+        android:id="@+id/widget_task_rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/widget_add_task"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="5dp"
+        android:text="+  Добавить задачу"
+        android:textColor="#FFFF7A24"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:gravity="center_vertical"
+        android:visibility="gone" />
     <TextView
         android:id="@+id/widget_tasks"
         android:layout_width="match_parent"

@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Mic
@@ -89,8 +90,35 @@ private fun seasonFor(date: LocalDate): SeasonStyle = when (date.monthValue) {
 
 internal data class CalendarTask(
     val id: Long, val title: String, val date: LocalDate,
-    val time: String = "", val done: Boolean = false, val recurrence: String = "NONE"
+    val time: String = "", val done: Boolean = false, val recurrence: String = "NONE",
+    val description: String = "", val projectId: Long? = null, val parentTaskId: Long? = null,
+    val priority: Int = 0, val inInbox: Boolean = false
 )
+
+/** Marks a task complete and creates its next dated occurrence when it is recurring. */
+internal fun toggleCalendarTask(tasks: List<CalendarTask>, taskId: Long): List<CalendarTask> {
+    val target = tasks.firstOrNull { it.id == taskId } ?: return tasks
+    if (target.done) return tasks.map { if (it.id == taskId) it.copy(done = false) else it }
+    val completed = tasks.map { if (it.id == taskId) it.copy(done = true) else it }
+    fun advance(date: LocalDate): LocalDate? = when (target.recurrence) {
+        "DAILY" -> date.plusDays(1)
+        "WEEKLY" -> date.plusWeeks(1)
+        "MONTHLY" -> date.plusMonths(1)
+        "YEARLY" -> date.plusYears(1)
+        else -> null
+    }
+    var nextDate = advance(target.date) ?: return completed
+    val today = LocalDate.now()
+    while (!nextDate.isAfter(today)) nextDate = advance(nextDate) ?: return completed
+    val alreadyExists = tasks.any {
+        it.id != target.id && !it.done && it.title == target.title &&
+            it.date == nextDate && it.projectId == target.projectId &&
+            it.parentTaskId == target.parentTaskId
+    }
+    if (alreadyExists) return completed
+    val nextId = maxOf(System.currentTimeMillis(), (tasks.maxOfOrNull { it.id } ?: 0L) + 1L)
+    return completed + target.copy(id = nextId, date = nextDate, done = false)
+}
 
 private class LocalTaskStore(context: android.content.Context) {
     private val prefs = context.getSharedPreferences("north_calendar_local", android.content.Context.MODE_PRIVATE)
@@ -100,7 +128,7 @@ private class LocalTaskStore(context: android.content.Context) {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val date = runCatching { LocalDate.parse(item.optString("date")) }.getOrNull() ?: continue
-                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done"), item.optString("recurrence", "NONE")))
+                add(CalendarTask(item.optLong("id", i.toLong()), item.optString("title"), date, item.optString("time"), item.optBoolean("done"), item.optString("recurrence", "NONE"), item.optString("description", ""), item.optLong("projectId", -1L).takeIf { it >= 0L }, item.optLong("parentTaskId", -1L).takeIf { it >= 0L }, item.optInt("priority", 0), item.optBoolean("inInbox", false)))
             }
         }
     }
@@ -108,7 +136,9 @@ private class LocalTaskStore(context: android.content.Context) {
         val array = JSONArray()
         tasks.forEach { task ->
             array.put(JSONObject().put("id", task.id).put("title", task.title)
-                .put("date", task.date.toString()).put("time", task.time).put("done", task.done).put("recurrence", task.recurrence))
+                .put("date", task.date.toString()).put("time", task.time).put("done", task.done).put("recurrence", task.recurrence)
+                .put("description", task.description).put("projectId", task.projectId ?: -1L)
+                .put("parentTaskId", task.parentTaskId ?: -1L).put("priority", task.priority).put("inInbox", task.inInbox))
         }
         prefs.edit().putString("tasks", array.toString()).apply()
     }
@@ -221,12 +251,15 @@ class MainActivity : ComponentActivity() {
 
 private data class ParsedVoiceCommand(
     val title: String, val date: LocalDate, val time: String,
-    val isMove: Boolean, val targetTitle: String?
+    val isMove: Boolean, val targetTitle: String?, val isInbox: Boolean = false,
+    val isComplete: Boolean = false
 )
 
 private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: LocalDate): ParsedVoiceCommand? {
     val text = raw.lowercase(ru).replace(",", " ").replace(Regex("\\s+"), " ").trim()
     val move = Regex("^(перенеси|перенести|сдвинь|передвинь)\\s+").containsMatchIn(text)
+    val complete = Regex("^(заверши|завершить|выполни|отметь|закрой)\\s+").containsMatchIn(text)
+    val inbox = !move && !complete && ("во входящие" in text || "во входящие задачи" in text)
     val timeMatch = Regex("(?:в\\s*)?(\\d{1,2})[:.](\\d{2})").find(text)
     val time = timeMatch?.let {
         val h = it.groupValues[1].toIntOrNull() ?: return@let ""
@@ -253,22 +286,43 @@ private fun parseVoiceCommand(raw: String, tasks: List<CalendarTask>, base: Loca
     }
     val clean = text.replace(Regex("(в\\s*)?\\d{1,2}[:.]\\d{2}"), " ")
         .replace(Regex("\\b(сегодня|завтра|послезавтра|понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|воскресенье)\\b"), " ")
-        .replace(Regex("\\b(на|в|к|по|пожалуйста|мне|напомни|создай|добавь|запланируй|перенеси|перенести|сдвинь|передвинь|задачу|задача)\\b"), " ")
+        .replace(Regex("\\b(на|в|к|по|пожалуйста|мне|напомни|создай|добавь|запиши|сохрани|запланируй|перенеси|перенести|сдвинь|передвинь|заверши|завершить|выполни|отметь|закрой|задачу|задача|во|входящие)\\b"), " ")
         .replace(Regex("\\s+"), " ").trim()
-    if (date == null) return null
-    if (move) {
-        val target = tasks.firstOrNull { task ->
-            val t = task.title.lowercase(ru)
-            clean.isNotBlank() && (t.contains(clean) || clean.contains(t))
-        } ?: tasks.firstOrNull { task -> clean.split(" ").any { it.length > 3 && task.title.lowercase(ru).contains(it) } }
-        if (target == null) return null
-        return ParsedVoiceCommand(target.title, date!!, time.ifBlank { target.time }, true, target.title)
+    if (move && date == null) return null
+    if (move || complete) {
+        val candidates = tasks.filter { task ->
+            val taskTitle = task.title.lowercase(ru)
+            (if (complete) !task.done else true) &&
+                clean.isNotBlank() && (taskTitle.contains(clean) || clean.contains(taskTitle) ||
+                    (clean.length >= 6 && taskTitle.startsWith(clean.take(6))))
+        }
+        if (candidates.size != 1) return null
+        val target = candidates.single()
+        return if (complete) ParsedVoiceCommand(target.title, target.date, target.time, false, target.title, isComplete = true)
+        else ParsedVoiceCommand(target.title, date!!, time.ifBlank { target.time }, true, target.title)
     }
     val title = clean.replaceFirstChar { it.titlecase(ru) }
     if (title.isBlank()) return null
-    return ParsedVoiceCommand(title, date!!, time, false, null)
+    return ParsedVoiceCommand(title, date ?: base, time, false, null, isInbox = inbox || date == null)
 }
 
+private fun voiceAgendaResponse(raw: String, tasks: List<CalendarTask>, base: LocalDate): String? {
+    val phrase = raw.lowercase(ru)
+    val asksToday = listOf("что у меня сегодня", "что сегодня", "план на сегодня", "мои задачи на сегодня").any { it in phrase }
+    if (!asksToday) return null
+    val overdue = tasks.filter { !it.done && !it.inInbox && it.date.isBefore(base) }.sortedBy { it.date }
+    val today = tasks.filter { !it.done && !it.inInbox && it.date == base }
+        .sortedWith(compareBy<CalendarTask> { it.time.isBlank() }.thenBy { it.time })
+    val parts = buildList {
+        if (overdue.isNotEmpty()) add("Просрочено: " + overdue.joinToString("; ") { it.title })
+        if (today.isNotEmpty()) add("Сегодня: " + today.joinToString("; ") {
+            if (it.time.isBlank()) it.title else "${it.time} — ${it.title}"
+        })
+    }
+    return if (parts.isEmpty()) "На сегодня задач нет. День свободен." else parts.joinToString("  ")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NorthCalendarScreen(activity: MainActivity) {
     val context = LocalContext.current
@@ -280,6 +334,8 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, ru).replaceFirstChar { it.titlecase(ru) }
     var selectedDate by remember { mutableStateOf(today) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var movingCalendarTask by remember { mutableStateOf<CalendarTask?>(null) }
+    var selectedSection by remember { mutableStateOf("TODAY") }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskTime by remember { mutableStateOf("") }
     var newTaskRecurrence by remember { mutableStateOf("NONE") }
@@ -305,9 +361,12 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) activity.startOfflineSpeech(
             onText = { phrase ->
-                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
-                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Скажи, например: «Перенеси тренировку на завтра на 20:00»."
-                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                val agenda = voiceAgendaResponse(phrase, tasks, LocalDate.now())
+                if (agenda != null) voiceMessage = agenda else {
+                    val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                    if (parsed == null) voiceMessage = "Не понял команду или найдено несколько подходящих задач. Уточни название. Например: «Перенеси тренировку на завтра на 20:00»."
+                    else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                }
             },
             onFailure = { voiceMessage = it },
             onListening = { voiceMessage = "Слушаю… говори команду." },
@@ -316,7 +375,32 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     }
 
     Surface(Modifier.fillMaxSize(), color = Night) {
-        Box {
+        if (selectedSection != "CALENDAR") {
+            PlannerHomeScreen(
+                section = selectedSection,
+                onSectionChange = { selectedSection = it },
+                tasks = tasks,
+                onTasksChange = { updateTasks(it) },
+                openQuickAdd = activity.intent?.getBooleanExtra("widget_add_task", false) == true,
+                onVoice = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        activity.startOfflineSpeech(
+                            onText = { phrase ->
+                                val agenda = voiceAgendaResponse(phrase, tasks, LocalDate.now())
+                                if (agenda != null) voiceMessage = agenda else {
+                                    val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                                    if (parsed == null) voiceMessage = "Не понял команду или найдено несколько подходящих задач. Уточни название. Пример: «Завтра в 15:30 забрать посылку»."
+                                    else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                }
+                            },
+                            onFailure = { voiceMessage = it },
+                            onListening = { voiceMessage = "Слушаю… говори команду." },
+                            onRetry = { attempt -> voiceMessage = "Распознавание прервалось. Повторяю попытку $attempt из 2…" }
+                        )
+                    } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            )
+        } else Box {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(17.dp)
@@ -408,12 +492,14 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     val dayTasks = tasks.filter { it.date == selectedDate }.sortedBy { it.time }
                     if (dayTasks.isEmpty()) Text("На этот день задач пока нет.", color = Muted, fontSize = 13.sp)
                     else dayTasks.forEach { task ->
-                        TaskRow(task = task, accent = season.detail) { updateTasks(tasks.map { if (it.id == task.id) it.copy(done = !it.done) else it }) }
+                        TaskRow(task = task, accent = season.detail,
+                            onToggle = { updateTasks(toggleCalendarTask(tasks, task.id)) },
+                            onMove = { movingCalendarTask = task })
                     }
                 }
-                Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 100.dp))
+                Text(voiceMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 155.dp))
             }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 102.dp).padding(top = 12.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 FloatingActionButton(onClick = { showAddDialog = true }, containerColor = PanelAlt, contentColor = MainText) {
                     Icon(Icons.Default.Add, contentDescription = "Добавить задачу")
@@ -423,9 +509,12 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         activity.startOfflineSpeech(
                             onText = { phrase ->
-                                val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
-                                if (parsed == null) voiceMessage = "Не понял команду или не нашёл задачу. Пример: «Завтра в 15:30 забрать посылку»."
-                                else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                val agenda = voiceAgendaResponse(phrase, tasks, LocalDate.now())
+                                if (agenda != null) voiceMessage = agenda else {
+                                    val parsed = parseVoiceCommand(phrase, tasks, LocalDate.now())
+                                    if (parsed == null) voiceMessage = "Не понял команду или найдено несколько подходящих задач. Уточни название. Пример: «Завтра в 15:30 забрать посылку»."
+                                    else { pendingVoice = parsed; showVoiceConfirm = true; voiceMessage = "Распознано: $phrase" }
+                                }
                             }, onFailure = { voiceMessage = it }, onListening = { voiceMessage = "Слушаю… говори команду." },
                             onRetry = { attempt -> voiceMessage = "Распознавание прервалось. Повторяю попытку $attempt из 2…" })
                     } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -433,7 +522,46 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                     Icon(Icons.Default.Mic, contentDescription = "Голосовая команда")
                 }
             }
+            PlannerBottomNavigation(
+                section = selectedSection,
+                onSectionChange = { selectedSection = it },
+                tasks = tasks,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
+    }
+
+    if (movingCalendarTask != null) {
+        val taskToMove = movingCalendarTask!!
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = taskToMove.date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { movingCalendarTask = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { millis ->
+                        val newDate = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        updateTasks(tasks.map { if (it.id == taskToMove.id) it.copy(date = newDate, inInbox = false) else it })
+                        selectedDate = newDate
+                        displayedMonth = newDate.year * 12 + newDate.monthValue - 1
+                    }
+                    movingCalendarTask = null
+                }) { Text("Перенести", color = Orange) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val newDate = today.plusDays(1)
+                        updateTasks(tasks.map { if (it.id == taskToMove.id) it.copy(date = newDate, inInbox = false) else it })
+                        selectedDate = newDate
+                        displayedMonth = newDate.year * 12 + newDate.monthValue - 1
+                        movingCalendarTask = null
+                    }) { Text("На завтра", color = Orange) }
+                    TextButton(onClick = { movingCalendarTask = null }) { Text("Отмена", color = Muted) }
+                }
+            }
+        ) { DatePicker(state = dateState) }
     }
 
     if (showAddDialog) AlertDialog(
@@ -466,19 +594,29 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     if (showVoiceConfirm && pendingVoice != null) {
         val command = pendingVoice!!
         AlertDialog(onDismissRequest = { showVoiceConfirm = false; pendingVoice = null }, containerColor = Panel,
-            title = { Text(if (command.isMove) "Перенести задачу?" else "Создать задачу?", color = MainText) },
+            title = { Text(when { command.isMove -> "Перенести задачу?"; command.isComplete -> "Завершить задачу?"; else -> "Создать задачу?" }, color = MainText) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(command.title, color = MainText, fontWeight = FontWeight.SemiBold)
-                Text("${command.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ru))} · ${command.time}", color = season.detail)
-                Text(if (command.isMove) "Существующая задача будет перенесена, напоминание автоматически обновится." else "Задача сохранится на телефоне. Напоминание будет локальным.", color = Muted, fontSize = 12.sp)
+                if (!command.isComplete) Text(if (command.isInbox) "Во входящие · без даты" else "${command.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ru))} · ${command.time.ifBlank { "без времени" }}", color = season.detail)
+                Text(when { command.isComplete -> "Задача будет отмечена выполненной."; command.isMove -> "Существующая задача будет перенесена, напоминание автоматически обновится."; command.isInbox -> "Сохраню задачу во входящие. Дату можно назначить позже."; else -> "Задача сохранится на телефоне. Напоминание будет локальным." }, color = Muted, fontSize = 12.sp)
             } },
             confirmButton = { TextButton(onClick = {
-                if (command.isMove) {
-                    val target = tasks.firstOrNull { it.title == command.targetTitle }
-                    if (target != null) updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
-                } else updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time))
-                selectedDate = command.date
-                displayedMonth = command.date.year * 12 + command.date.monthValue - 1
+                if (command.isMove || command.isComplete) {
+                    val target = tasks.firstOrNull { it.title == command.targetTitle && (!command.isComplete || !it.done) }
+                    if (target != null) {
+                        if (command.isComplete) {
+                            updateTasks(toggleCalendarTask(tasks, target.id))
+                        } else {
+                            updateTasks(tasks.map { if (it.id == target.id) it.copy(date = command.date, time = command.time) else it })
+                        }
+                    }
+                } else {
+                    updateTasks(tasks + CalendarTask(System.currentTimeMillis(), command.title, command.date, command.time, inInbox = command.isInbox))
+                }
+                if (!command.isInbox && !command.isComplete) {
+                    selectedDate = command.date
+                    displayedMonth = command.date.year * 12 + command.date.monthValue - 1
+                }
                 showVoiceConfirm = false; pendingVoice = null
                 voiceMessage = "Изменения сохранены на этом устройстве."
             }) { Text("Подтвердить", color = Orange) } },
@@ -524,7 +662,7 @@ private fun SeasonMark(season: SeasonStyle) {
 }
 
 @Composable
-private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
+private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit, onMove: () -> Unit) {
     val sweep by animateFloatAsState(if (task.done) 1f else 0f, tween(620), label = "task-burn")
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp))
         .background(PanelAlt).clickable(onClick = onToggle).padding(horizontal = 11.dp, vertical = 13.dp),
@@ -539,7 +677,10 @@ private fun TaskRow(task: CalendarTask, accent: Color, onToggle: () -> Unit) {
                 if (task.time.isNotBlank()) Text(task.time, color = accent, fontSize = 11.sp)
             }
         }
-        Spacer(Modifier.width(10.dp))
+        IconButton(onClick = onMove, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Default.CalendarMonth, contentDescription = "Перенести на другую дату", tint = accent, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(4.dp))
         Box(Modifier.size(25.dp).clip(CircleShape).background(if (task.done) accent else Color.Transparent)
             .border(1.dp, if (task.done) accent else Muted, CircleShape), contentAlignment = Alignment.Center) {
             if (task.done) Icon(Icons.Default.Check, contentDescription = "Выполнено", tint = Night, modifier = Modifier.size(17.dp))
