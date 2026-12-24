@@ -660,8 +660,8 @@ private fun PlannerTaskCard(
                 onDragCancel = { onDragDrop(task.id, Offset.Unspecified) }
             )
         } else Modifier
-    Row(Modifier.fillMaxWidth().then(dragModifier).clip(RoundedCornerShape(14.dp)).background(PlannerCard)
-        .clickable(onClick = onToggle).padding(horizontal = 13.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PlannerCard)
+        .clickable(onClick = onToggle).then(dragModifier).padding(horizontal = 13.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(task.title, color = if (task.done) PlannerMuted else PlannerText, fontSize = 14.sp,
