@@ -46,6 +46,7 @@ internal fun PlannerHomeScreen(
     onSectionChange: (String) -> Unit,
     tasks: List<CalendarTask>,
     onTasksChange: (List<CalendarTask>) -> Unit,
+    openQuickAdd: Boolean = false,
     onVoice: () -> Unit
 ) {
     val today = LocalDate.now()
@@ -56,7 +57,7 @@ internal fun PlannerHomeScreen(
     var projectDraft by remember { mutableStateOf("") }
     var showProjectDialog by remember { mutableStateOf(false) }
     var selectedProject by remember { mutableStateOf<Long?>(null) }
-    var showTaskDialog by remember { mutableStateOf(false) }
+    var showTaskDialog by remember { mutableStateOf(openQuickAdd) }
     var taskDraft by remember { mutableStateOf("") }
     var taskTimeDraft by remember { mutableStateOf("") }
     var taskProjectId by remember { mutableStateOf<Long?>(null) }
