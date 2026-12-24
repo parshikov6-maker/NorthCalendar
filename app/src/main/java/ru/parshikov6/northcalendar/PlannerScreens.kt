@@ -75,6 +75,8 @@ internal fun PlannerHomeScreen(
     var taskDescriptionDraft by remember { mutableStateOf("") }
     var taskPriorityDraft by remember { mutableIntStateOf(0) }
     var taskRecurrenceDraft by remember { mutableStateOf("NONE") }
+    var taskValidationError by remember { mutableStateOf<String?>(null) }
+    var taskTimeMenuExpanded by remember { mutableStateOf(false) }
     var recurrenceMenuExpanded by remember { mutableStateOf(false) }
     var movingTask by remember { mutableStateOf<CalendarTask?>(null) }
     var weekSelectedDate by remember { mutableStateOf(today) }
@@ -475,16 +477,18 @@ internal fun PlannerHomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = taskDraft,
-                        onValueChange = { taskDraft = it },
+                        onValueChange = { taskDraft = it; taskValidationError = null },
                         singleLine = true,
-                        placeholder = { Text("Что нужно сделать?") },
+                        label = { Text("Название задачи *") },
+                        placeholder = { Text("Например, купить продукты") },
                         colors = plannerFieldColors()
                     )
                     OutlinedTextField(
                         value = taskDescriptionDraft,
                         onValueChange = { taskDescriptionDraft = it },
                         minLines = 2,
-                        placeholder = { Text("Описание (необязательно)") },
+                        label = { Text("Описание (необязательно)") },
+                        placeholder = { Text("Подробности задачи") },
                         colors = plannerFieldColors()
                     )
                     OutlinedTextField(
@@ -494,13 +498,28 @@ internal fun PlannerHomeScreen(
                         placeholder = { Text("Дата: ГГГГ-ММ-ДД") },
                         colors = plannerFieldColors()
                     )
-                    OutlinedTextField(
-                        value = taskTimeDraft,
-                        onValueChange = { taskTimeDraft = it },
-                        singleLine = true,
-                        placeholder = { Text("Время, например 18:30 (необязательно)") },
-                        colors = plannerFieldColors()
-                    )
+                    Box {
+                        OutlinedButton(onClick = { taskTimeMenuExpanded = true }, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = PlannerText),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp)) {
+                            Text(if (taskTimeDraft.isBlank()) "Время · не задано" else "Время · $taskTimeDraft",
+                                modifier = Modifier.weight(1f), color = if (taskTimeDraft.isBlank()) PlannerMuted else PlannerText)
+                            Text("▾", color = PlannerOrange)
+                        }
+                        DropdownMenu(expanded = taskTimeMenuExpanded, onDismissRequest = { taskTimeMenuExpanded = false },
+                            modifier = Modifier.heightIn(max = 320.dp).background(PlannerPanel)) {
+                            DropdownMenuItem(text = { Text("Без времени", color = PlannerText) }, onClick = {
+                                taskTimeDraft = ""; taskTimeMenuExpanded = false
+                            })
+                            (0..47).forEach { slot ->
+                                val option = "%02d:%02d".format(slot / 2, (slot % 2) * 30)
+                                DropdownMenuItem(text = { Text(option, color = PlannerText) }, onClick = {
+                                    taskTimeDraft = option; taskTimeMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
+                    taskValidationError?.let { Text(it, color = Color(0xFFFF9A72), fontSize = 12.sp) }
                     TextButton(onClick = { taskPriorityDraft = (taskPriorityDraft + 1) % 3 }) {
                         Text("Приоритет: " + listOf("Обычный", "Важный", "Срочный")[taskPriorityDraft] + " · изменить", color = PlannerOrange)
                     }
@@ -532,11 +551,12 @@ internal fun PlannerHomeScreen(
                     val title = taskDraft.trim()
                     val time = taskTimeDraft.trim()
                     val date = runCatching { LocalDate.parse(taskDateDraft.trim()) }.getOrNull()
-                    val validTime = time.isBlank() || runCatching {
-                        val parts = time.split(":")
-                        parts.size == 2 && parts[0].toInt() in 0..23 && parts[1].toInt() in 0..59
-                    }.getOrDefault(false)
-                    if (title.isNotEmpty() && date != null && validTime) {
+                    taskValidationError = when {
+                        title.isBlank() -> "Укажи название задачи в первом поле."
+                        date == null -> "Проверь дату. Нужен формат ГГГГ-ММ-ДД."
+                        else -> null
+                    }
+                    if (taskValidationError == null && date != null) {
                         val editedId = editingTaskId
                         onTasksChange(
                             if (editedId != null) tasks.map { task ->
@@ -564,6 +584,7 @@ internal fun PlannerHomeScreen(
                         taskDescriptionDraft = ""
                         taskPriorityDraft = 0
                         taskRecurrenceDraft = "NONE"
+                        taskValidationError = null
                         editingTaskId = null
                         showTaskDialog = false
                     }
