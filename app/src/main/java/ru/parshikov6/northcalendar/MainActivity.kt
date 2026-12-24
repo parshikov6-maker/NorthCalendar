@@ -333,7 +333,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val season = seasonFor(month.atDay(1))
     val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, ru).replaceFirstChar { it.titlecase(ru) }
     var selectedDate by remember { mutableStateOf(today) }
-    var showAddDialog by remember { mutableStateOf(activity.intent?.getBooleanExtra("widget_add_task", false) == true) }
+    var showAddDialog by remember { mutableStateOf(false) }
     var movingCalendarTask by remember { mutableStateOf<CalendarTask?>(null) }
     var selectedSection by remember { mutableStateOf("TODAY") }
     var newTaskTitle by remember { mutableStateOf("") }
@@ -381,6 +381,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
                 onSectionChange = { selectedSection = it },
                 tasks = tasks,
                 onTasksChange = { updateTasks(it) },
+                openQuickAdd = activity.intent?.getBooleanExtra("widget_add_task", false) == true,
                 onVoice = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         activity.startOfflineSpeech(
