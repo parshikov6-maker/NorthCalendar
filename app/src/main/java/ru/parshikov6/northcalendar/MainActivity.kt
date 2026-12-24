@@ -333,7 +333,7 @@ private fun NorthCalendarScreen(activity: MainActivity) {
     val season = seasonFor(month.atDay(1))
     val monthName = month.month.getDisplayName(TextStyle.FULL_STANDALONE, ru).replaceFirstChar { it.titlecase(ru) }
     var selectedDate by remember { mutableStateOf(today) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(activity.intent?.getBooleanExtra("widget_add_task", false) == true) }
     var movingCalendarTask by remember { mutableStateOf<CalendarTask?>(null) }
     var selectedSection by remember { mutableStateOf("TODAY") }
     var newTaskTitle by remember { mutableStateOf("") }
