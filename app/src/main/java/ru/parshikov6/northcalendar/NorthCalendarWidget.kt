@@ -65,6 +65,7 @@ internal object CalendarWidgetRenderer {
                 lines = ""
                 views.setViewVisibility(R.id.widget_tasks, android.view.View.GONE)
                 views.setViewVisibility(R.id.widget_task_rows, android.view.View.VISIBLE)
+                views.setViewVisibility(R.id.widget_add_task, android.view.View.VISIBLE)
                 views.removeAllViews(R.id.widget_task_rows)
                 val visible = overdue.take(2).map { it to true } + dayTasks.take(6).map { it to false }
                 if (visible.isEmpty()) {
@@ -156,11 +157,22 @@ internal object CalendarWidgetRenderer {
         if (kind != CalendarWidgetKind.TODAY) {
             views.setViewVisibility(R.id.widget_tasks, android.view.View.VISIBLE)
             views.setViewVisibility(R.id.widget_task_rows, android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_add_task, android.view.View.GONE)
         }
         val open = Intent(context, MainActivity::class.java)
         val click = android.app.PendingIntent.getActivity(context, id, open,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
         views.setOnClickPendingIntent(R.id.widget_root, click)
+        if (kind == CalendarWidgetKind.TODAY) {
+            val addIntent = Intent(context, MainActivity::class.java).apply {
+                action = "ru.parshikov6.northcalendar.WIDGET_ADD_TASK"
+                putExtra("widget_add_task", true)
+                data = android.net.Uri.parse("northcalendar://widget/add-task")
+            }
+            val addClick = android.app.PendingIntent.getActivity(context, 91051, addIntent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+            views.setOnClickPendingIntent(R.id.widget_add_task, addClick)
+        }
         manager.updateAppWidget(id, views)
     }
 }
