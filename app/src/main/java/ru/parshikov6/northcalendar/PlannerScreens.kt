@@ -641,16 +641,17 @@ private fun PlannerTaskCard(
     onToggle: () -> Unit
 ) {
     var taskCoordinates by remember(task.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    var lastDragPosition by remember(task.id) { mutableStateOf(Offset.Unspecified) }
     val dragModifier = if (onDragDrop != null && onDragStart != null) Modifier
         .onGloballyPositioned { taskCoordinates = it }
         .pointerInput(task.id) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { onDragStart() },
-                onDrag = { change, _ -> change.consume() },
-                onDragEnd = {
-                    val position = taskCoordinates?.localToRoot(Offset(taskCoordinates!!.size.width / 2f, taskCoordinates!!.size.height / 2f))
-                    if (position != null) onDragDrop(task.id, position)
+                onDrag = { change, _ ->
+                    change.consume()
+                    lastDragPosition = taskCoordinates?.localToRoot(change.position) ?: Offset.Unspecified
                 },
+                onDragEnd = { onDragDrop(task.id, lastDragPosition) },
                 onDragCancel = { onDragDrop(task.id, Offset.Unspecified) }
             )
         } else Modifier
